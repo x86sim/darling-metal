@@ -50,24 +50,38 @@
 
 - (void)_doInit
 {
+	_vertexFunction = nil;
+	_fragmentFunction = nil;
 	_maxVertexCallStackDepth = 1;
 	_maxFragmentCallStackDepth = 1;
+	_vertexDescriptor = [MTLVertexDescriptor new];
 	_vertexBuffers = [MTLPipelineBufferDescriptorArray new];
 	_fragmentBuffers = [MTLPipelineBufferDescriptorArray new];
 	_colorAttachments = [MTLRenderPipelineColorAttachmentDescriptorArray new];
 	_depthAttachmentPixelFormat = MTLPixelFormatInvalid;
 	_stencilAttachmentPixelFormat = MTLPixelFormatInvalid;
+	_alphaToCoverageEnabled = NO;
+	_alphaToOneEnabled = NO;
 	_rasterizationEnabled = YES;
 	_inputPrimitiveTopology = MTLPrimitiveTopologyClassUnspecified;
 	_rasterSampleCount = 1;
 	_maxTessellationFactor = 16;
+	_tessellationFactorScaleEnabled = NO;
 	_tessellationFactorFormat = MTLTessellationFactorFormatHalf;
 	_tessellationControlPointIndexType = MTLTessellationControlPointIndexTypeNone;
 	_tessellationFactorStepFunction = MTLTessellationFactorStepFunctionConstant;
 	_tessellationOutputWindingOrder = MTLWindingClockwise;
 	_tessellationPartitionMode = MTLTessellationPartitionModePow2;
+	_supportIndirectCommandBuffers = NO;
+	_maxVertexAmplificationCount = 1;
+	_supportAddingVertexBinaryFunctions = NO;
+	_supportAddingFragmentBinaryFunctions = NO;
+	_binaryArchives = nil;
+	_vertexLinkedFunctions = nil;
+	_fragmentLinkedFunctions = nil;
 	_fragmentPreloadedLibraries = [NSArray new];
 	_vertexPreloadedLibraries = [NSArray new];
+	_label = nil;
 }
 
 // sampleCount is the older name of rasterSampleCount; the two are the same setting
@@ -267,7 +281,12 @@ MTL_UNSUPPORTED_CLASS
 {
 	self = [super init];
 	if (self != nil) {
-		_dict = [dictionary mutableCopy];
+		_dict = [NSMutableDictionary new];
+		for (NSNumber* key in dictionary) {
+			MTLRenderPipelineColorAttachmentDescriptor* copied = [dictionary[key] copy];
+			_dict[key] = copied;
+			[copied release];
+		}
 	}
 	return self;
 }
@@ -289,7 +308,13 @@ MTL_UNSUPPORTED_CLASS
 -    (void)setObject: (MTLRenderPipelineColorAttachmentDescriptor*)desc
   atIndexedSubscript: (NSUInteger)index
 {
-	_dict[@(index)] = desc;
+	if (desc == nil) {
+		[_dict removeObjectForKey: @(index)];
+	} else {
+		MTLRenderPipelineColorAttachmentDescriptor* copied = [desc copy];
+		_dict[@(index)] = copied;
+		[copied release];
+	}
 }
 
 #else

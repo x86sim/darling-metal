@@ -132,6 +132,8 @@ MTL_UNSUPPORTED_CLASS
 	if (self != nil) {
 		self.loadAction = MTLLoadActionDontCare;
 		self.storeAction = MTLStoreActionStore;
+		// documented default of MTLRenderPassColorAttachmentDescriptor.clearColor: opaque black
+		_clearColor = MTLClearColorMake(0, 0, 0, 1);
 	}
 	return self;
 }
@@ -313,7 +315,12 @@ MTL_UNSUPPORTED_CLASS
 {
 	self = [super init];
 	if (self != nil) {
-		_dict = [dictionary mutableCopy];
+		_dict = [NSMutableDictionary new];
+		for (NSNumber* key in dictionary) {
+			MTLRenderPassColorAttachmentDescriptor* copied = [dictionary[key] copy];
+			_dict[key] = copied;
+			[copied release];
+		}
 	}
 	return self;
 }
@@ -335,7 +342,13 @@ MTL_UNSUPPORTED_CLASS
 -    (void)setObject: (MTLRenderPassColorAttachmentDescriptor*)desc
   atIndexedSubscript: (NSUInteger)index
 {
-	_dict[@(index)] = desc;
+	if (desc == nil) {
+		[_dict removeObjectForKey: @(index)];
+	} else {
+		MTLRenderPassColorAttachmentDescriptor* copied = [desc copy];
+		_dict[@(index)] = copied;
+		[copied release];
+	}
 }
 
 #else
@@ -478,7 +491,9 @@ MTL_UNSUPPORTED_CLASS
 	if (desc == nil) {
 		[_dict removeObjectForKey: @(index)];
 	} else {
-		_dict[@(index)] = desc;
+		MTLRenderPassSampleBufferAttachmentDescriptor* copied = [desc copy];
+		_dict[@(index)] = copied;
+		[copied release];
 	}
 }
 
@@ -486,7 +501,9 @@ MTL_UNSUPPORTED_CLASS
 {
 	MTLRenderPassSampleBufferAttachmentDescriptorArray* copy = [[MTLRenderPassSampleBufferAttachmentDescriptorArray allocWithZone: zone] init];
 	[_dict enumerateKeysAndObjectsUsingBlock: ^(NSNumber* key, MTLRenderPassSampleBufferAttachmentDescriptor* value, BOOL* stop) {
-		copy->_dict[key] = [[value copy] autorelease];
+		MTLRenderPassSampleBufferAttachmentDescriptor* copied = [value copy];
+		copy->_dict[key] = copied;
+		[copied release];
 	}];
 	return copy;
 }
