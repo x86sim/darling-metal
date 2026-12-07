@@ -32,11 +32,15 @@
 
 #include <mslc/mslc.h>
 #include <mach/mach_time.h>
+#include <IOKit/IOKitLib.h>
+#include <os/log.h>
 #include <algorithm>
+#include <mutex>
 
 #include <dlfcn.h>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
@@ -155,6 +159,56 @@ static void applyPlatformIdentity(MTLDeviceInternal* defaultDevice) {
 	}
 }
 
+// Tells iokitd about a device, so that IORegistryEntryIDMatching(registryID) finds an IOAccelerator that holds the
+// PCI "vendor-id" and "device-id" Vulkan reports, as the IORegistry of a Mac holds them. WebGPU implementations
+// read them there; without them they can only guess the vendor from the device name.
+// Uses CoreFoundation directly so callers without an autorelease pool do not leak.
+static bool publishToIORegistry(uint64_t registryID, uint32_t vendorID, uint32_t deviceID, bool& errorLogged) {
+	io_service_t registry = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("DarlingGPURegistry"));
+	if (registry == IO_OBJECT_NULL) {
+		if (!errorLogged) {
+			os_log_error(OS_LOG_DEFAULT, "Metal: iokitd has no DarlingGPURegistry service, the device is not in the IORegistry");
+			errorLogged = true;
+		}
+		return false;
+	}
+
+	// a registry ID has all 64 bits, so it is a signed 64-bit number with the same bits, as IORegistryEntryIDMatching() makes it
+	int64_t registryIDBits = static_cast<int64_t>(registryID);
+	CFNumberRef registryIDNumber = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt64Type, &registryIDBits);
+	auto vendorBytes = MTLDeviceInfo::pciIDBytes(vendorID);
+	auto deviceBytes = MTLDeviceInfo::pciIDBytes(deviceID);
+	CFDataRef vendorData = CFDataCreate(kCFAllocatorDefault, vendorBytes.data(), vendorBytes.size());
+	CFDataRef deviceData = CFDataCreate(kCFAllocatorDefault, deviceBytes.data(), deviceBytes.size());
+	if (!registryIDNumber || !vendorData || !deviceData) {
+		if (registryIDNumber) CFRelease(registryIDNumber);
+		if (vendorData) CFRelease(vendorData);
+		if (deviceData) CFRelease(deviceData);
+		IOObjectRelease(registry);
+		return false;
+	}
+
+	const void* keys[3] = { CFSTR("IORegistryEntryID"), CFSTR("vendor-id"), CFSTR("device-id") };
+	const void* values[3] = { registryIDNumber, vendorData, deviceData };
+	CFDictionaryRef properties = CFDictionaryCreate(
+		kCFAllocatorDefault, keys, values, 3,
+		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	IOReturn result = properties ? IORegistryEntrySetCFProperties(registry, properties) : kIOReturnNoMemory;
+	if (properties) CFRelease(properties);
+	CFRelease(deviceData);
+	CFRelease(vendorData);
+	CFRelease(registryIDNumber);
+	IOObjectRelease(registry);
+	if (result != kIOReturnSuccess) {
+		if (!errorLogged) {
+			os_log_error(OS_LOG_DEFAULT, "Metal: iokitd refused to publish the device (0x%x)", result);
+			errorLogged = true;
+		}
+		return false;
+	}
+	return true;
+}
+
 static void ensureDevices(void) {
 	dispatch_once(&devicesInitToken, ^{
 		ensureMetalInitialized();
@@ -262,6 +316,9 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 	uint64_t _reportedWorkingSetSize;
 	BOOL _unifiedMemory;
 	BOOL _shouldMaximizeConcurrentCompilation;
+	std::mutex _registryMutex;
+	bool _registryPublished;
+	bool _registryErrorLogged;
 }
 
 @synthesize device = _device;
@@ -345,7 +402,14 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 
 - (uint64_t)registryID
 {
-	return MTLDeviceInfo::registryIDFromUUID(_device->deviceUUID());
+	uint64_t registryID = MTLDeviceInfo::registryIDFromUUID(_device->deviceUUID());
+	// the registry ID is what an application looks the device up by in the IORegistry, so the device is in it by the
+	// time the application has the ID
+	std::lock_guard<std::mutex> lock(_registryMutex);
+	if (!_registryPublished) {
+		_registryPublished = publishToIORegistry(registryID, _device->vendorID(), _device->deviceID(), _registryErrorLogged);
+	}
+	return registryID;
 }
 
 - (BOOL)isLowPower
@@ -902,14 +966,41 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 	});
 }
 
+static void logTextureCreationFailure(MTLTextureDescriptor* descriptor, const char* reason) {
+	MTLDeviceInfo::TextureFailureDescriptor info {};
+	if (descriptor != nil) {
+		info.pixelFormat = static_cast<unsigned long>(descriptor.pixelFormat);
+		info.textureType = static_cast<unsigned long>(descriptor.textureType);
+		info.width = static_cast<unsigned long>(descriptor.width);
+		info.height = static_cast<unsigned long>(descriptor.height);
+		info.depth = static_cast<unsigned long>(descriptor.depth);
+		info.usage = static_cast<unsigned long>(descriptor.usage);
+		info.sampleCount = static_cast<unsigned long>(descriptor.sampleCount);
+		info.storageMode = static_cast<unsigned long>(descriptor.storageMode);
+	}
+	static std::mutex logMutex;
+	static MTLDeviceInfo::TextureFailureLogGate gate;
+	{
+		std::lock_guard<std::mutex> lock(logMutex);
+		if (!gate.shouldLog(info, reason)) {
+			return;
+		}
+	}
+	std::string message = MTLDeviceInfo::formatTextureCreationFailure(info, reason);
+	@autoreleasepool {
+		NSLog(@"%s", message.c_str());
+	}
+}
+
 - (id<MTLTexture>)newTextureWithDescriptor: (MTLTextureDescriptor*)descriptor
 {
 	// indium reports a texture the device cannot make (an unsupported format, usage or sample count) by
-	// throwing; the method's contract is a nil texture.
+	// throwing; the method's contract is a nil texture. Log once per distinct failure so driver gaps are visible.
 	std::shared_ptr<Indium::Texture> texture;
 	try {
 		texture = _device->newTexture([descriptor asIndiumDescriptor]);
-	} catch (const std::exception&) {
+	} catch (const std::exception& e) {
+		logTextureCreationFailure(descriptor, e.what());
 		return nil;
 	}
 	if (!texture) {

@@ -51,6 +51,12 @@ int main() {
 	report(MTLDeviceInfo::registryIDFromUUID(a) != MTLDeviceInfo::registryIDFromUUID(b), "different UUIDs give different registry IDs");
 	report(MTLDeviceInfo::registryIDFromUUID(b) == MTLDeviceInfo::registryIDFromUUID(b), "a UUID always gives the same registry ID");
 
+	// the Qualcomm PCI vendor ID 0x5143 and a Khronos vendor ID that is wider than 16 bits
+	auto qualcomm = MTLDeviceInfo::pciIDBytes(0x5143);
+	report(qualcomm[0] == 0x43 && qualcomm[1] == 0x51 && qualcomm[2] == 0 && qualcomm[3] == 0, "a PCI id is 4 little-endian bytes");
+	auto mesa = MTLDeviceInfo::pciIDBytes(0x10005);
+	report(mesa[0] == 0x05 && mesa[1] == 0x00 && mesa[2] == 0x01 && mesa[3] == 0, "an id wider than 16 bits keeps its upper bytes");
+
 	// MTLGPUFamily values from Metal's MTLDevice.h
 	bool families = true;
 	for (long family: { 2001L, 2002L, 3001L, 3002L, 3003L }) {
@@ -82,6 +88,36 @@ int main() {
 		"a built-in GPU's location number is 0 when low power and 1 otherwise");
 	report(MTLDeviceInfo::locationNumberForDeviceType(2, false) == 0 && MTLDeviceInfo::locationNumberForDeviceType(4, false) == 0,
 		"other locations have location number 0");
+
+	// F6: texture creation failure formatting and deduplication
+	{
+		MTLDeviceInfo::TextureFailureDescriptor d { 70, 2, 1280, 720, 1, 0x5, 4, 2 };
+		auto msg = MTLDeviceInfo::formatTextureCreationFailure(d, "vkCreateImage failed");
+		report(msg == "MTLDevice: newTextureWithDescriptor failed (vkCreateImage failed) for pixelFormat=70 type=2 size=1280x720x1 usage=0x5 sampleCount=4 storageMode=2",
+			"texture creation failure formats reason and descriptor fields");
+		auto emptyReason = MTLDeviceInfo::formatTextureCreationFailure(d, nullptr);
+		report(emptyReason.find("(unknown error)") != std::string::npos, "null reason formats as unknown error");
+
+		MTLDeviceInfo::TextureFailureLogGate gate;
+		report(gate.shouldLog(d, "unsupported format"), "first failure is logged");
+		MTLDeviceInfo::TextureFailureDescriptor resized = d;
+		resized.width = 640;
+		resized.height = 480;
+		report(!gate.shouldLog(resized, "unsupported format"), "same failure at different size is deduplicated");
+		report(gate.shouldLog(d, "unsupported sample count"), "different error text is logged");
+		MTLDeviceInfo::TextureFailureDescriptor otherFmt = d;
+		otherFmt.pixelFormat = 80;
+		report(gate.shouldLog(otherFmt, "unsupported format"), "different pixelFormat is logged");
+
+		MTLDeviceInfo::TextureFailureLogGate capped;
+		size_t logged = 0;
+		for (unsigned long i = 0; i < MTLDeviceInfo::TextureFailureLogGate::kMaxEntries + 10; ++i) {
+			MTLDeviceInfo::TextureFailureDescriptor x = d;
+			x.pixelFormat = i;
+			logged += capped.shouldLog(x, "fail") ? 1 : 0;
+		}
+		report(logged == MTLDeviceInfo::TextureFailureLogGate::kMaxEntries, "log gate caps distinct entries");
+	}
 
 	return failures ? 1 : 0;
 }
