@@ -11,6 +11,7 @@
 #endif
 
 void MTLDeviceDestroyAll(void);
+MTL_EXTERN MTL_EXPORT id<MTLDevice> MTLCopyDeviceForRegistryID(uint64_t registryID) NS_RETURNS_RETAINED;
 
 @interface MTLDeviceInternal : NSObject <MTLDevice>
 
@@ -32,6 +33,8 @@ void MTLDeviceDestroyAll(void);
 - (id<MTLLibrary>)newLibraryWithBytes: (const void*)bytes
                                length: (size_t)length
                                 error: (NSError**)error;
+
+- (NSUInteger)maxCustomSamplePositions;
 #endif
 
 @end

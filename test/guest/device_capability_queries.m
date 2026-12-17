@@ -1,4 +1,5 @@
 // Copyright (C) 2026 Lubos Dolezel
+// SPDX-License-Identifier: MPL-2.0
 // MTLDevice capability queries: supports32BitMSAA, maxArgumentBufferSamplerCount, the sparse tile sizes, the
 // concurrent compilation properties, vertex amplification and the features of Apple6 and later GPUs that the device
 // does not claim. The device reports the Mac and Common GPU families and argument buffers tier 1, so the values are
@@ -8,7 +9,10 @@
 // Exits 77 when there is no Metal device.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
 #include <stdlib.h>
+#include <string.h>
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
@@ -66,6 +70,26 @@ int main(void) {
         CHECK(!d.supportsRaytracing);
         CHECK(!d.supportsRaytracingFromRender);
         CHECK(!d.supportsPlacementSparse);
+
+        SEL maxPosSel = NSSelectorFromString(@"maxCustomSamplePositions");
+        CHECK([d respondsToSelector:maxPosSel]);
+        Method maxPosMethod = class_getInstanceMethod(object_getClass(d), maxPosSel);
+        CHECK(maxPosMethod != NULL);
+        if (maxPosMethod != NULL) {
+            char *retType = method_copyReturnType(maxPosMethod);
+            BOOL retTypeOk = (retType != NULL && strcmp(retType, @encode(NSUInteger)) == 0);
+            unsigned int argCount = method_getNumberOfArguments(maxPosMethod);
+            CHECK(retTypeOk);
+            CHECK(argCount == 2);
+            free(retType);
+            if (retTypeOk && argCount == 2) {
+                NSUInteger maxPos = ((NSUInteger (*)(id, SEL))objc_msgSend)(d, maxPosSel);
+                if (d.areProgrammableSamplePositionsSupported)
+                    CHECK(maxPos > 0);
+                else
+                    CHECK(maxPos == 0);
+            }
+        }
 
         printf(failures ? "FAIL\n" : "PASS\n");
         return failures != 0;

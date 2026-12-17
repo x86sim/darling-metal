@@ -27,6 +27,7 @@ typedef struct MTLSizeAndAlign {
 @protocol MTLComputePipelineState;
 @protocol MTLFunction;
 @protocol MTLCommandQueue;
+@class MTLCommandQueueDescriptor;
 @protocol MTLDevice;
 @protocol MTLBuffer;
 @protocol MTLLibrary;
@@ -268,6 +269,10 @@ typedef NS_ENUM(NSInteger, MTLSparsePageSize) {
 - (BOOL)supportsRasterizationRateMapWithLayerCount: (NSUInteger)layerCount;
 
 - (id<MTLCommandQueue>)newCommandQueueWithMaxCommandBufferCount: (NSUInteger)maxCommandBufferCount;
+#if __LP64__
+- (nullable id<MTLCommandQueue>)newCommandQueueWithDescriptor: (MTLCommandQueueDescriptor*)descriptor;
+#endif
+
 
 - (id<MTLComputePipelineState>)newComputePipelineStateWithDescriptor: (MTLComputePipelineDescriptor*)descriptor
                                                              options: (MTLPipelineOption)options
@@ -383,6 +388,9 @@ typedef NS_ENUM(NSInteger, MTLSparsePageSize) {
 
 - (id<MTLLibrary>)newLibraryWithURL: (NSURL*)url
                               error: (NSError**)error;
+
+- (nullable id<MTLLibrary>)newLibraryWithFile: (NSString*)filepath
+                                        error: (NSError* _Nullable * _Nullable)error;
 
 - (id<MTLLibrary>)newLibraryWithData: (dispatch_data_t)data
                                error: (NSError**)error;
