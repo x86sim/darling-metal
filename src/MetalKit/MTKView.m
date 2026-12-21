@@ -16,6 +16,10 @@
 	BOOL _enableSetNeedsDisplay;
 	id<CAMetalDrawable> _currentDrawable;
 	NSTimer* _frameTimer;
+	id<MTLTexture> _depthStencilTexture;
+	// the last drawable size the delegate was told about
+	CGSize _reportedDrawableSize;
+	id<MTLTexture> _multisampleColorTexture;
 }
 
 //
@@ -45,59 +49,72 @@
 	objc_storeWeak(&_delegate, delegate);
 }
 
+// The layer that holds the view's state. A view decoded from a nib has none until something asks for it, and the
+// properties that live in the layer (pixel format, device, drawable size) have to keep what they are given before that.
+- (CAMetalLayer*)_metalLayer
+{
+	if (self.layer == nil) {
+		// a nib's archive of the view says it has no layer, whatever the initializers asked for
+		self.wantsLayer = NO;
+		self.wantsLayer = YES;
+	}
+	return (CAMetalLayer*)self.layer;
+}
+
 - (id<MTLDevice>)device
 {
-	return ((CAMetalLayer*)_layer).device;
+	return [self _metalLayer].device;
 }
 
 - (void)setDevice: (id<MTLDevice>)device
 {
-	((CAMetalLayer*)_layer).device = device;
+	[self _metalLayer].device = device;
 }
 
 - (id<MTLDevice>)preferredDevice
 {
-	return ((CAMetalLayer*)_layer).preferredDevice;
+	return [self _metalLayer].preferredDevice;
 }
 
 - (MTLPixelFormat)colorPixelFormat
 {
-	return ((CAMetalLayer*)_layer).pixelFormat;
+	return [self _metalLayer].pixelFormat;
 }
 
 - (void)setColorPixelFormat: (MTLPixelFormat)colorPixelFormat
 {
-	((CAMetalLayer*)_layer).pixelFormat = colorPixelFormat;
+	[self _metalLayer].pixelFormat = colorPixelFormat;
 }
 
 - (CGColorSpaceRef)colorspace
 {
-	return ((CAMetalLayer*)_layer).colorspace;
+	return [self _metalLayer].colorspace;
 }
 
 - (void)setColorspace: (CGColorSpaceRef)colorspace
 {
-	((CAMetalLayer*)_layer).colorspace = colorspace;
+	[self _metalLayer].colorspace = colorspace;
 }
 
 - (BOOL)framebufferOnly
 {
-	return ((CAMetalLayer*)_layer).framebufferOnly;
+	return [self _metalLayer].framebufferOnly;
 }
 
 - (void)setFramebufferOnly: (BOOL)framebufferOnly
 {
-	((CAMetalLayer*)_layer).framebufferOnly = framebufferOnly;
+	[self _metalLayer].framebufferOnly = framebufferOnly;
 }
 
 - (CGSize)drawableSize
 {
-	return ((CAMetalLayer*)_layer).drawableSize;
+	return [self _metalLayer].drawableSize;
 }
 
 - (void)setDrawableSize: (CGSize)drawableSize
 {
-	((CAMetalLayer*)_layer).drawableSize = drawableSize;
+	_reportedDrawableSize = drawableSize;
+	[self _metalLayer].drawableSize = drawableSize;
 	[_delegate mtkView: self drawableSizeWillChange: drawableSize];
 }
 
@@ -121,34 +138,119 @@
 		return nil;
 	}
 
+	[self _updateAttachmentsForDrawable: drawable];
+
 	MTLRenderPassDescriptor* desc = [MTLRenderPassDescriptor renderPassDescriptor];
 
-	desc.colorAttachments[0].texture = drawable.texture;
+	if (_multisampleColorTexture != nil) {
+		// the scene is drawn into the multisample texture and resolved into the drawable
+		desc.colorAttachments[0].texture = _multisampleColorTexture;
+		desc.colorAttachments[0].resolveTexture = drawable.texture;
+		desc.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
+	} else {
+		desc.colorAttachments[0].texture = drawable.texture;
+		desc.colorAttachments[0].storeAction = MTLStoreActionStore;
+	}
 	desc.colorAttachments[0].clearColor = _clearColor;
 	desc.colorAttachments[0].loadAction = MTLLoadActionClear;
-	desc.colorAttachments[0].storeAction = MTLStoreActionStore;
+
+	if (_depthStencilTexture != nil) {
+		const MTLPixelFormat format = _depthStencilPixelFormat;
+		if (format != MTLPixelFormatStencil8) {
+			desc.depthAttachment.texture = _depthStencilTexture;
+			desc.depthAttachment.clearDepth = _clearDepth;
+			desc.depthAttachment.loadAction = MTLLoadActionClear;
+			desc.depthAttachment.storeAction = MTLStoreActionDontCare;
+		}
+		if (format == MTLPixelFormatStencil8 || format == MTLPixelFormatDepth32Float_Stencil8 || format == MTLPixelFormatDepth24Unorm_Stencil8 ||
+		    format == MTLPixelFormatX32_Stencil8 || format == MTLPixelFormatX24_Stencil8) {
+			desc.stencilAttachment.texture = _depthStencilTexture;
+			desc.stencilAttachment.clearStencil = _clearStencil;
+			desc.stencilAttachment.loadAction = MTLLoadActionClear;
+			desc.stencilAttachment.storeAction = MTLStoreActionDontCare;
+		}
+	}
 
 	return desc;
+}
+
+// The depth and stencil texture, and the multisample color texture, follow the drawable: they are made when the view
+// asks for them and made again when the size, a pixel format, the sample count or the usage and storage options change.
+- (id<MTLTexture>)_attachmentTextureWithFormat: (MTLPixelFormat)format
+                                         width: (NSUInteger)width
+                                        height: (NSUInteger)height
+                                         usage: (MTLTextureUsage)usage
+                                   storageMode: (MTLStorageMode)storageMode
+                                      previous: (id<MTLTexture>)previous
+{
+	if (previous != nil && previous.pixelFormat == format && previous.width == width && previous.height == height &&
+	    previous.usage == usage && previous.storageMode == storageMode && previous.sampleCount == _sampleCount) {
+		return previous;
+	}
+	MTLTextureDescriptor* descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat: format width: width height: height mipmapped: NO];
+	descriptor.usage = usage;
+	descriptor.storageMode = storageMode;
+	if (_sampleCount > 1) {
+		descriptor.textureType = MTLTextureType2DMultisample;
+		descriptor.sampleCount = _sampleCount;
+	}
+	return [self.device newTextureWithDescriptor: descriptor];
+}
+
+- (void)_updateAttachmentsForDrawable: (id<CAMetalDrawable>)drawable
+{
+	const NSUInteger width = drawable.texture.width;
+	const NSUInteger height = drawable.texture.height;
+
+	if (_depthStencilPixelFormat != MTLPixelFormatInvalid) {
+		id<MTLTexture> texture = [self _attachmentTextureWithFormat: _depthStencilPixelFormat width: width height: height
+		                                                      usage: _depthStencilAttachmentTextureUsage
+		                                                storageMode: _depthStencilStorageMode previous: _depthStencilTexture];
+		if (texture != _depthStencilTexture) {
+			[_depthStencilTexture release];
+			_depthStencilTexture = texture;
+		}
+	} else {
+		[_depthStencilTexture release];
+		_depthStencilTexture = nil;
+	}
+
+	if (_sampleCount > 1) {
+		id<MTLTexture> texture = [self _attachmentTextureWithFormat: drawable.texture.pixelFormat width: width height: height
+		                                                      usage: _multisampleColorAttachmentTextureUsage
+		                                                storageMode: MTLStorageModePrivate previous: _multisampleColorTexture];
+		if (texture != _multisampleColorTexture) {
+			[_multisampleColorTexture release];
+			_multisampleColorTexture = texture;
+		}
+	} else {
+		[_multisampleColorTexture release];
+		_multisampleColorTexture = nil;
+	}
 }
 
 - (id<CAMetalDrawable>)currentDrawable
 {
 	if (!_currentDrawable) {
-		_currentDrawable = [[(CAMetalLayer*)_layer nextDrawable] retain];
+		_currentDrawable = [[[self _metalLayer] nextDrawable] retain];
 	}
 	return _currentDrawable;
 }
 
 - (id<MTLTexture>)depthStencilTexture
 {
-	// TODO
-	return nil;
+	if (self.device != nil && self.currentDrawable != nil) {
+		[self _updateAttachmentsForDrawable: self.currentDrawable];
+	}
+	return _depthStencilTexture;
 }
 
 - (id<MTLTexture>)multisampleColorTexture
 {
-	// TODO
-	return nil;
+	if (self.device != nil && self.currentDrawable != nil) {
+		[self _updateAttachmentsForDrawable: self.currentDrawable];
+	}
+	return _multisampleColorTexture;
 }
 
 // use the synthesized `preferredFramesPerSecond` getter
@@ -200,12 +302,12 @@
 
 - (BOOL)presentsWithTransaction
 {
-	return ((CAMetalLayer*)_layer).presentsWithTransaction;
+	return [self _metalLayer].presentsWithTransaction;
 }
 
 - (void)setPresentsWithTransaction: (BOOL)presentsWithTransaction
 {
-	((CAMetalLayer*)_layer).presentsWithTransaction = presentsWithTransaction;
+	[self _metalLayer].presentsWithTransaction = presentsWithTransaction;
 }
 
 //
@@ -218,7 +320,8 @@
 	_clearColor = MTLClearColorMake(0, 0, 0, 1);
 	_depthStencilPixelFormat = MTLPixelFormatInvalid;
 	_depthStencilAttachmentTextureUsage = MTLTextureUsageRenderTarget;
-	_depthStencilStorageMode = MTLStorageModeShared; // TODO: check what the actual default is
+	// Apple's default is Private for sample counts 1 and 4 (black-box probe P7, macOS 26.1)
+	_depthStencilStorageMode = MTLStorageModePrivate;
 	_clearDepth = 1;
 	_clearStencil = 0;
 	_sampleCount = 1;
@@ -232,10 +335,11 @@
 
 - (instancetype)initWithCoder: (NSCoder*)decoder
 {
-	self.wantsLayer = YES;
 	// TODO: check if MTKView has any coding stuff of its own
 	self = [super initWithCoder: decoder];
 	if (self != nil) {
+		// after the superclass, which restores the layer state the archive has (none, for a view of a nib)
+		self.wantsLayer = YES;
 		[self _initCommon];
 	}
 	return self;
@@ -267,6 +371,8 @@
 {
 	objc_storeWeak(&_delegate, nil);
 	[_currentDrawable release];
+	[_depthStencilTexture release];
+	[_multisampleColorTexture release];
 	[_frameTimer invalidate];
 	[_frameTimer release];
 	[super dealloc];
@@ -280,7 +386,7 @@
 - (void)draw
 {
 	[_currentDrawable release];
-	_currentDrawable = [[(CAMetalLayer*)_layer nextDrawable] retain];
+	_currentDrawable = [[[self _metalLayer] nextDrawable] retain];
 
 	if ([self methodForSelector: @selector(drawRect:)] != [MTKView instanceMethodForSelector: @selector(drawRect:)]) {
 		// a subclass has overridden this method; invoke it.
@@ -296,8 +402,10 @@
 
 - (void)releaseDrawables
 {
-	// TODO
-	// we don't need this yet since we don't have depth, stencil, or multisample textures
+	[_depthStencilTexture release];
+	_depthStencilTexture = nil;
+	[_multisampleColorTexture release];
+	_multisampleColorTexture = nil;
 }
 
 - (void)_resetTimer
@@ -343,22 +451,32 @@
 	[self draw];
 }
 
+// The drawable follows the size of the view whichever way the size changes: -setFrame: (which sends -setFrameSize:),
+// -setFrameSize: itself, which is what a superview's autoresizing and a window's resize call, and the bounds. The delegate
+// hears about a size that is new only.
+- (void)_followSize: (CGSize)size
+{
+	if (_autoResizeDrawable && !CGSizeEqualToSize(size, _reportedDrawableSize)) {
+		self.drawableSize = size;
+	}
+}
+
 - (void)setFrame: (NSRect)frame
 {
 	[super setFrame: frame];
+	[self _followSize: _bounds.size];
+}
 
-	if (_autoResizeDrawable) {
-		self.drawableSize = _frame.size;
-	}
+- (void)setFrameSize: (NSSize)size
+{
+	[super setFrameSize: size];
+	[self _followSize: _bounds.size];
 }
 
 - (void)setBounds: (NSRect)bounds
 {
 	[super setBounds: bounds];
-
-	if (_autoResizeDrawable) {
-		self.drawableSize = _bounds.size;
-	}
+	[self _followSize: _bounds.size];
 }
 
 #else

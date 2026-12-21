@@ -141,7 +141,6 @@ static bool MTLReadEmbeddedSamplers(id entries, Indium::FunctionReflection& func
 		};
 		id normalized = [object objectForKey: @"normalized_coordinates"];
 		size_t anisotropy = 0;
-		NSString* compare = nil;
 		NSString* border = nil;
 		if (!address(@"s_address", sampler.widthAddressMode) ||
 			!address(@"t_address", sampler.heightAddressMode) ||
@@ -152,7 +151,11 @@ static bool MTLReadEmbeddedSamplers(id entries, Indium::FunctionReflection& func
 				{@"None", Sampler::MipFilter::None}, {@"Nearest", Sampler::MipFilter::Nearest},
 				{@"Linear", Sampler::MipFilter::Linear}}) ||
 			(normalized != (id)kCFBooleanTrue && normalized != (id)kCFBooleanFalse) ||
-			!MTLReadString(object, @"compare_function", compare) || ![compare isEqualToString: @"Never"] ||
+			!MTLReadEnum(object, @"compare_function", sampler.compareFunction, {
+				{@"Never", Sampler::CompareFunction::Never}, {@"Less", Sampler::CompareFunction::Less},
+				{@"LessEqual", Sampler::CompareFunction::LessEqual}, {@"Greater", Sampler::CompareFunction::Greater},
+				{@"GreaterEqual", Sampler::CompareFunction::GreaterEqual}, {@"Equal", Sampler::CompareFunction::Equal},
+				{@"NotEqual", Sampler::CompareFunction::NotEqual}, {@"Always", Sampler::CompareFunction::Always}}) ||
 			!MTLReadString(object, @"border_color", border) || ![border isEqualToString: @"TransparentBlack"] ||
 			!MTLReadIndex([object objectForKey: @"anisotropy"], anisotropy) || anisotropy != 1 ||
 			!MTLReadLOD([object objectForKey: @"lod_min"], sampler.lodMin) ||
@@ -162,7 +165,6 @@ static bool MTLReadEmbeddedSamplers(id entries, Indium::FunctionReflection& func
 			return false;
 		}
 		sampler.usesNormalizedCoordinates = normalized == (id)kCFBooleanTrue;
-		sampler.compareFunction = Sampler::CompareFunction::Never;
 		sampler.borderColor = Sampler::BorderColor::TransparentBlack;
 		sampler.anisotropyLevel = (uint8_t)anisotropy;
 		function.embeddedSamplers.push_back(sampler);
@@ -501,6 +503,24 @@ bool MTLReadMSLReflection(const char* document, size_t length,
 				return false;
 			}
 			functionReflection.numSamplesSpecializationID = (uint32_t)[numSamplesID longLongValue];
+		}
+
+		// where the function reads the per-draw texture flags (is_null_texture, sRGB writes), which the encoders write
+		id textureFlags = [entryObject objectForKey: @"texture_flags"];
+		if (textureFlags != nil) {
+			size_t offset = 0, size = 0, nullMask = 0, srgbMask = 0;
+			if (![textureFlags isKindOfClass: [NSDictionary class]] ||
+				!MTLReadIndex([textureFlags objectForKey: @"push_constant_offset"], offset) || offset > UINT32_MAX ||
+				!MTLReadIndex([textureFlags objectForKey: @"push_constant_size"], size) || size > UINT32_MAX ||
+				!MTLReadIndex([textureFlags objectForKey: @"null_mask_offset"], nullMask) || nullMask > UINT32_MAX ||
+				!MTLReadIndex([textureFlags objectForKey: @"srgb_write_mask_offset"], srgbMask) || srgbMask > UINT32_MAX)
+			{
+				outError = MTLReflectionError(@"mslc's reflection has texture_flags that is not a push constant range with two mask offsets");
+				return false;
+			}
+			functionReflection.textureFlags = Indium::FunctionReflection::TextureFlags {
+				(uint32_t)offset, (uint32_t)size, (uint32_t)nullMask, (uint32_t)srgbMask
+			};
 		}
 
 		// the function constants the entry point reads: the SpecIds of each one's value and of the flag that says
