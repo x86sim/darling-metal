@@ -128,6 +128,7 @@ add_framework(Metal
 		src/Metal/MTLSharedEvent.mm
 		src/Metal/MTLStencilDescriptor.mm
 		src/Metal/MTLTexture.mm
+		src/Metal/MTLTextureHandoff.mm
 		src/Metal/MTLTextureDescriptor.mm
 		src/Metal/MTLTileRenderPipeline.mm
 		src/Metal/MTLVertexDescriptor.mm
@@ -172,7 +173,35 @@ if (BUILD_METAL)
 	target_compile_definitions(Metal PUBLIC
 		DARLING_METAL_ENABLED=1
 	)
+	target_include_directories(Metal PRIVATE
+		"$<TARGET_PROPERTY:indium_private,INTERFACE_INCLUDE_DIRECTORIES>"
+	)
 endif()
+
+#
+# MTLSimImplementation: the host side of the iOS Simulator's Metal driver
+#
+
+set(DYLIB_COMPAT_VERSION "1.0.0")
+set(DYLIB_CURRENT_VERSION "1.0.0")
+
+set(FRAMEWORK_VERSION "A")
+
+add_framework(MTLSimImplementation
+	PRIVATE
+	CURRENT_VERSION
+	VERSION ${FRAMEWORK_VERSION}
+
+	SOURCES
+		src/MTLSimImplementation/MTLSimImplementation.m
+
+	DEPENDENCIES
+		system
+		objc
+		Foundation
+		IOSurface
+		Metal
+)
 
 #
 # MetalKit
@@ -245,13 +274,17 @@ add_framework(MetalPerformanceShaders
 
 	SOURCES
 		src/MPSKernel.m
+		src/MPSImageGaussianBlur.m
 		src/MPSImageScale.m
+		src/MPSImageConversion.m
 		src/MPSMatrix.m
 
 	DEPENDENCIES
 		system
 		objc
 		Foundation
+		CoreFoundation
+		CoreGraphics
 		Metal
 )
 

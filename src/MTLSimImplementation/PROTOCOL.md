@@ -1,0 +1,122 @@
+# MTLSimImplementation protocol inventory
+
+Copyright (C) 2026 Lubos Dolezel
+
+This inventory separates messages observed on Darling from documentation used only as a clue. Apple binary code was
+not read or disassembled. The observed traffic came from the stock iOS 26.5 simulated device (Xcode 26.5 iOS Simulator
+SDK) talking to Darling's `MTLSimImplementation` through the Simulator render host, from controlled samples that
+change one property at a time, and from a black-box probe of the macOS 26.7.3 host framework through its public entry
+point. Call-hierarchy facts come from debugger backtraces (who called whom) of the simulated client only.
+
+## Handshake and object references
+
+The framework entry point can receive a listener. Its events include an XPC connection object for a client, followed
+by XPC dictionary requests on that client connection. A client opens a main connection (type 0), then reconnects with
+the returned `processRef` as types 1 and 2. All three share one application context and host `MTLDevice`.
+
+The client always asks for `version=1`. The macOS 26.7.3 host framework answers `version=10` for every requested
+version (black-box probe), and the simulated device only sends pipeline records to a host that answers 10. A
+version-10 client lets the host name its objects:
+
+- message 7 (queue) has no `commandQueueRef`; the host allocates one and returns it as `commandQueueRef`;
+- message 1 (buffer) sends `bufferIndex=0`; the host allocates a reference and returns it as `bufferRef`;
+- messages 8 and 13 (textures), 15 (functions) and the pipeline operations of message 12 carry a zero reference; the
+  client takes the new reference from the first eight bytes (little endian) of the reply's `replyData`. With an empty
+  reply the client's object creation returns nil without an error. This was why render and compute pipelines were
+  nil: the functions they were made from never got a reference. Replies of 8, 32 and 256 bytes all worked.
+
+At device creation a version-10 client sends message 12 operation 37 (`25000000 0c000000 00000000`) on the main
+connection. The macOS 26.7.3 host answers with `replyData` of 32 zero bytes (black-box probe); we answer the same.
+
+## Messages observed on Darling
+
+| Message | Observed request | Handling |
+| --- | --- | --- |
+| 0 | `version=1`, `connectionType` 0/1/2, `processRef` (0 on the first main connection) | Create or find the context; reply version 10, the process reference, the registry ID and feature profile 0. |
+| 1 | `length`, `bufferIndex`, `options`, `sharedMem` | Map the shared memory and wrap it in a no-copy host buffer. `bufferIndex=0` gets a host-allocated `bufferRef`. |
+| 6 | `commandQueue`, `commandBufferRef`, `segments` (array of data) | Replay the segments into a host command buffer (see below), then send 100 and 101 on the same connection. Sent without a reply; the simulated client sends it from `-[MTLSimCommandQueue submitCommandBuffers:count:]` on the queue's dispatch queue. |
+| 7 | `maxCommandBufferCount` | Create a host queue; reply `commandQueueRef`. |
+| 8 | 44-byte record, operation 1 | 2D texture; reply `replyData` with the reference. Record: `01000000 2c000000 <ref> <type, usage, 16-bit pixel format> <width> <height> <depth> <16-bit mipmaps, 16-bit samples> <array length> 0 0`. |
+| 8 | 40-byte record, operation 4, seven zero payload bytes | Sent by a system process right after creating a queue. Not identified; empty reply. |
+| 9 | `command`: operation 2 | replaceRegion: 32-bit texture reference at 8, region origin and size as 64-bit values from 12, then 64-bit level (60), slice (68), bytes per row (76) and the pixels from 84. A 450x450 upload had bytes per row 1808 and 84 + 450 * 1808 bytes. |
+| 10 | `command`: 100-byte operation 5, `sharedMem` | getBytes into the shared memory: the replaceRegion fields up to 84, then bytes per image (84, 0 for a 2D read) and the byte count (92, 512 for 16x8 BGRA at 64 bytes per row). Empty reply when done. |
+| 12 | `command`: operation, record length, 0, descriptor length, descriptor | Operation 37 (above), 11 (compute pipeline) and 14 (render pipeline) on the type-2 connection. |
+| 13 | `iosurface` send right and 48-byte record | IOSurface-backed texture. The operation word is 12 from a version-1 client and 47 (`0x2f`) from a version-10 one; the fields match message 8 plus the plane at 36. A system process creates 1206x2622 BGRA surfaces this way. |
+| 14 | `<op> 0c000000 <ref>` | Delete: 1000 buffer, 1001 texture, 1005 function, 1006 compute pipeline, 1007 render pipeline, 1008 queue. |
+| 15 | 20-byte record and `functionIR` (`MTLB` container) | Load the container with `newLibraryWithData:` and register the named function; reply `replyData` with the reference. |
+
+### Pipeline descriptors (message 12)
+
+A descriptor is a one-byte entry count followed by entries of a one-byte key, a one-byte value length and the
+little-endian value. Only values that differ from their defaults are sent; offsets are relative to the descriptor.
+
+- Operation 11, compute: key 0 is the kernel's function reference. Example `01 00 04 0a010000`. The reply is the
+  reference followed by the pipeline limits. Replies of the reference and the bytes 0x01, 0x02, 0x03... gave
+  threadExecutionWidth 0x06050403 (32 bits at 10) and staticThreadgroupMemoryLength 0x0e0d0c0b0a090807 (64 bits at
+  14); maxTotalThreadsPerThreadgroup read 17 for a reply whose bytes 8-9 were 0x11 0x00 and 512 for 0x01 0x02, so it is
+  taken as 16 bits at 8.
+- Operation 14, render: 0 label offset (NUL-terminated string), 1 vertex function, 2 fragment function, 4
+  rasterSampleCount, 8 offset of the color attachment table, 9 depthAttachmentPixelFormat. The table is a 32-bit
+  count followed by 32-bit offsets of each attachment's entries, relative to the table. Attachment keys: 0 index, 1
+  pixel format, 2 blending enabled, 3 source RGB factor, 4 destination RGB factor. Keys 5-9 (RGB operation, alpha
+  factors, alpha operation, write mask) are inferred from the order of the descriptor's properties and system
+  processes' records, not confirmed one by one. Variants with stencil formats, a vertex descriptor and an input
+  primitive topology created pipelines; their extra keys are ignored for now. The reply is the reference.
+
+### Command buffer segments (message 6)
+
+Each `segments` element is the client's whole 64 KiB segment buffer. A segment starts with its used length and its
+encoder kind (0 render, 1 compute, 2 blit); each command that follows starts with a 32-bit opcode and its length,
+header included. Observed commands (from one-variable samples):
+
+| Kind | Opcode | Payload |
+| --- | --- | --- |
+| render | `0x1a` | Render pass, 584 bytes: depth attachment at 0, stencil attachment at 40, eight 60-byte color attachments from 76, render target width and height (32-bit) at 568 and 576. An attachment has the texture reference at +0, the level at +8, 16-bit load and store actions at +20 and +22, and its clear value at +28 (four doubles for color, a double for depth, 32 bits for stencil). |
+| render | `0x74` | setRenderPipelineState: 32-bit reference |
+| render | `0x7d`, `0x6e` | set vertex / fragment buffers: first index, count, 32-bit references, 64-bit offsets |
+| render | `0x72` | set fragment textures: first index, count, 32-bit references |
+| render | `0x82` | setViewport: six doubles |
+| render | `0x75` | setScissorRect: four 64-bit values |
+| render | `0x6b` | setCullMode: 64-bit mode |
+| render | `0x01` | drawPrimitives, small form: 32-bit type, 16-bit start, 16-bit count |
+| render | `0x02` | drawPrimitives with instances: 64-bit start, count and instance count, 32-bit type |
+| compute | `0xd0` | setComputePipelineState: 32-bit reference |
+| compute | `0xcb` | setBuffers, as `0x7d` |
+| compute | `0xca` | dispatchThreads: grid and threadgroup sizes, six 64-bit values |
+| blit | `0x12d` | copyFromBuffer: 32-bit source and destination references, 64-bit source offset, destination offset, size |
+
+`setVertexBytes:` arrives as a buffer binding of a client-allocated buffer. A segment with an unknown opcode is not
+replayed and the command buffer completes with an error status.
+
+### Completion
+
+After the replay the host sends `{messageType: 100, commandBufferRef}` and then `{messageType: 101, commandBufferRef,
+startTime, endTime, status, error}` on the connection that carried message 6. The client's `waitUntilCompleted`
+returns and its `status` is the reported one (4, completed, in the samples). The content of message 100 was not
+observed from a real host; the client accepts it.
+
+## Documentation clues only
+
+The following facts are from x86sim's `docs/protocols/METAL.md` at commit
+`80e1a9cea72e442dba0dbb2b0d568c026f8f1b3b`. They pointed at where to look; everything in the tables above was then
+observed on Darling:
+
+- the semantic names "resource" and "compiler" for connection types 1 and 2;
+- message 6 carries `commandQueue`, `commandBufferRef` and a `segments` array with one blob per encoder; 10 reads
+  texture bytes into shared memory; 12 replies with `replyData`; 100 and 101 are the submission callbacks and 101 has
+  `commandBufferRef`, `startTime`, `endTime`, `status` and `error`;
+- a drawable is an IOSurface-backed texture and presentation is completed by writing that IOSurface and reporting
+  command-buffer completion.
+
+## Status and remaining work
+
+- Controlled samples: functions, compute and render pipelines (all tested descriptor variants) are created. The
+  `submit` sample's message 6 is replayed, completes, and its GPU results are correct on the host: the render target
+  reads back magenta, the compute output and the blit copy hold `input ^ 0x5a17c3e9`.
+- The simulated client still reads zeros: its buffer pages and getBytes destinations are anonymous shared mappings, and
+  a memory entry made from such a range is a snapshot under Darling, so host writes do not reach the client. That is
+  a darlingserver limitation, not part of this protocol.
+- Message 6 only reaches the host with libxpc that reads data objects over 16 KiB from a memory entry and message
+  bodies sent out of line, as libxpc on macOS sends them.
+- Not decoded yet: message 8 operation 4, the remaining render state and draw forms, indexed and indirect draws,
+  dispatchThreadgroups, texture blits, events and fences, and shared events (16-21).
