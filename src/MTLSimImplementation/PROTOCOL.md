@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: 2026 Lubos Dolezel -->
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+
 # MTLSimImplementation protocol inventory
 
 Copyright (C) 2026 Lubos Dolezel
@@ -38,9 +41,9 @@ connection. The macOS 26.7.3 host answers with `replyData` of 32 zero bytes (bla
 | 7 | `maxCommandBufferCount` | Create a host queue; reply `commandQueueRef`. |
 | 8 | 44-byte record, operation 1 | 2D texture; reply `replyData` with the reference. Record: `01000000 2c000000 <ref> <type, usage, 16-bit pixel format> <width> <height> <depth> <16-bit mipmaps, 16-bit samples> <array length> 0 0`. |
 | 8 | 40-byte record, operation 4, seven zero payload bytes | Sent by a system process right after creating a queue. Not identified; empty reply. |
-| 9 | `command`: operation 2 | replaceRegion: 32-bit texture reference at 8, region origin and size as 64-bit values from 12, then 64-bit level (60), slice (68), bytes per row (76) and the pixels from 84. A 450x450 upload had bytes per row 1808 and 84 + 450 * 1808 bytes. |
+| 9 | `command`: operation 2 | replaceRegion: 32-bit texture reference at 8, region origin and size as 64-bit values from 12, then 64-bit level (60), slice (68), bytes per row (76), bytes per image (84, 0 for a 2D region) and the pixels from 92. The last row is not padded: a 450x450 upload had bytes per row 1808 and 92 + 449 * 1808 + 1800 bytes; a 4x4 RGBA upload of 16 bytes per row had 156 bytes, with eight zero bytes at 84 and the first pixel at 92. |
 | 10 | `command`: 100-byte operation 5, `sharedMem` | getBytes into the shared memory: the replaceRegion fields up to 84, then bytes per image (84, 0 for a 2D read) and the byte count (92, 512 for 16x8 BGRA at 64 bytes per row). Empty reply when done. |
-| 12 | `command`: operation, record length, 0, descriptor length, descriptor | Operation 37 (above), 11 (compute pipeline) and 14 (render pipeline) on the type-2 connection. |
+| 12 | `command`: operation, record length, 0, descriptor length, descriptor | Operation 37 (above), 11 (compute pipeline) and 14 (render pipeline) on the type-2 connection; 7, 8 and 27 (texture views, below). |
 | 13 | `iosurface` send right and 48-byte record | IOSurface-backed texture. The operation word is 12 from a version-1 client and 47 (`0x2f`) from a version-10 one; the fields match message 8 plus the plane at 36. A system process creates 1206x2622 BGRA surfaces this way. |
 | 14 | `<op> 0c000000 <ref>` | Delete: 1000 buffer, 1001 texture, 1005 function, 1006 compute pipeline, 1007 render pipeline, 1008 queue. |
 | 15 | 20-byte record and `functionIR` (`MTLB` container) | Load the container with `newLibraryWithData:` and register the named function; reply `replyData` with the reference. |
@@ -56,12 +59,32 @@ little-endian value. Only values that differ from their defaults are sent; offse
   14); maxTotalThreadsPerThreadgroup read 17 for a reply whose bytes 8-9 were 0x11 0x00 and 512 for 0x01 0x02, so it is
   taken as 16 bits at 8.
 - Operation 14, render: 0 label offset (NUL-terminated string), 1 vertex function, 2 fragment function, 4
-  rasterSampleCount, 8 offset of the color attachment table, 9 depthAttachmentPixelFormat. The table is a 32-bit
+  rasterSampleCount, 3 offset of the vertex descriptor, 8 offset of the color attachment table, 9 depthAttachmentPixelFormat. The table is a 32-bit
   count followed by 32-bit offsets of each attachment's entries, relative to the table. Attachment keys: 0 index, 1
   pixel format, 2 blending enabled, 3 source RGB factor, 4 destination RGB factor. Keys 5-9 (RGB operation, alpha
   factors, alpha operation, write mask) are inferred from the order of the descriptor's properties and system
-  processes' records, not confirmed one by one. Variants with stencil formats, a vertex descriptor and an input
-  primitive topology created pipelines; their extra keys are ignored for now. The reply is the reference.
+  processes' records, not confirmed one by one. Variants with stencil formats and an input primitive topology
+  created pipelines; their extra keys are ignored for now. The reply is the reference.
+- A vertex descriptor is a list of entries with the offsets of an attribute table (key 0) and a layout table (key 1),
+  relative to the vertex descriptor. A table is a 32-bit count followed by the 32-bit offsets of its records, relative
+  to the table. An attribute record has key 0 index, 1 format, 2 offset, 3 buffer index; a layout record key 0 buffer
+  index, 1 step function, 2 step rate, 3 stride. Zero offsets and buffer indexes are left out, as are a per-vertex
+  step function and a step rate of 1; a layout can appear once for each attribute that uses it.
+
+### Texture views (message 12)
+
+These records are not descriptor operations: their reference fields follow the length directly. Each has the
+requested reference at 8 and the base texture's reference at 12, and the reply is the view's reference. Recorded from
+controlled samples in the iOS 26.5 simulated device that change one argument at a time:
+
+- Operation 7, 20 bytes, `newTextureViewWithPixelFormat:`: the pixel format at 16. RGBA8Unorm, RGBA8Unorm_sRGB and
+  R32Uint gave 70, 71 and 53.
+- Operation 8, 52 bytes, `newTextureViewWithPixelFormat:textureType:levels:slices:`: the pixel format in the low and
+  the texture type in the high 16 bits of the word at 16, then the level range's location (20) and length (28) and
+  the slice range's location (36) and length (44) as 64-bit values. Levels {1, 2}, {2, 3} and slices {2, 1} of a
+  2D-array texture appeared at those offsets; BGRA8Unorm with a 2D type was `50000200`.
+- Operation 27 (`0x1b`), 56 bytes, the same call with `swizzle:`: the fields of operation 8, then the red, green, blue
+  and alpha swizzles in the bytes at 52. {blue, green, red, one} was `04030201`.
 
 ### Command buffer segments (message 6)
 
@@ -78,8 +101,21 @@ header included. Observed commands (from one-variable samples):
 | render | `0x82` | setViewport: six doubles |
 | render | `0x75` | setScissorRect: four 64-bit values |
 | render | `0x6b` | setCullMode: 64-bit mode |
-| render | `0x01` | drawPrimitives, small form: 32-bit type, 16-bit start, 16-bit count |
+| render | `0x01` | drawPrimitives, short form: 32-bit type, 16-bit start, 16-bit count |
 | render | `0x02` | drawPrimitives with instances: 64-bit start, count and instance count, 32-bit type |
+| render | `0x00` | drawPrimitives, long form: 32-bit type, 64-bit start and count |
+| render | `0x03` | drawPrimitives with instances, short form: 16-bit start, count, instance count and type |
+| render | `0x05`, `0x04` | drawPrimitives with a base instance: start, count, instance count, base instance (16-bit, then a 32-bit type; or 64-bit, then a 16-bit type) |
+| render | `0x07`, `0x06` | drawIndexedPrimitives: 16-bit type, 16-bit index type, 32-bit index buffer reference, then index count and offset (16-bit; or 64-bit) |
+| render | `0x09`, `0x08` | the same with an instance count after the offset |
+| render | `0x1d` | indexed draw with base vertex and base instance, short form: the four common fields, then 16-bit offset, count, instance count, signed base vertex and base instance (the offset comes before the count here) |
+| render | `0x1c` | the same, long form: 64-bit offset, count, instance count, base vertex and base instance |
+| render | `0x7e`, `0x6f` | setVertexBufferOffset / setFragmentBufferOffset: 32-bit index, 64-bit offset |
+| render | `0x81` | setVertexTextures, as `0x72` |
+| render | `0x65` | setBlendColor: four floats |
+| render | `0x6c` | setDepthBias: three floats |
+| render | `0x6d`, `0x73`, `0x7c` | setDepthClipMode, setFrontFacingWinding, setTriangleFillMode: 64-bit value |
+| render | `0x77` | stencil reference values: 32-bit front and back |
 | compute | `0xd0` | setComputePipelineState: 32-bit reference |
 | compute | `0xcb` | setBuffers, as `0x7d` |
 | compute | `0xca` | dispatchThreads: grid and threadgroup sizes, six 64-bit values |
@@ -118,5 +154,7 @@ observed on Darling:
   a darlingserver limitation, not part of this protocol.
 - Message 6 only reaches the host with libxpc that reads data objects over 16 KiB from a memory entry and message
   bodies sent out of line, as libxpc on macOS sends them.
-- Not decoded yet: message 8 operation 4, the remaining render state and draw forms, indexed and indirect draws,
-  dispatchThreadgroups, texture blits, events and fences, and shared events (16-21).
+- The short forms of a draw are used while every value fits in 16 bits. Each draw and state command above was
+  observed from a sample that issues one call per command buffer.
+- Not decoded yet: message 8 operation 4, sampler bindings (`0x70`; samplers are not created yet), the remaining
+  render state, indirect draws, dispatchThreadgroups, texture blits, events and fences, and shared events (16-21).
