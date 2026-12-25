@@ -15,7 +15,10 @@
 #import <Metal/MTLResourceInternal.h>
 #import <Metal/MTLDepthStencilDescriptorInternal.h>
 
+#include <cstring>
 #include <map>
+
+#import <Metal/MTLIndirectCommandBufferInternal.h>
 
 @implementation MTLRenderPassAttachmentDescriptor
 
@@ -779,6 +782,40 @@ MTL_UNSUPPORTED_CLASS
 	_encoder->setRenderPipelineState(state);
 }
 
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)executionRange
+{
+#if __LP64__
+	[(MTLIndirectCommandBufferInternal*)indirectCommandBuffer executeRange: executionRange withRenderEncoder: self];
+#endif
+}
+
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer
+                 indirectBuffer: (id<MTLBuffer>)indirectRangeBuffer
+           indirectBufferOffset: (NSUInteger)indirectBufferOffset
+{
+#if __LP64__
+	if (indirectRangeBuffer == nil) {
+		[NSException raise: NSInvalidArgumentException format: @"MTLRenderCommandEncoder: indirectRangeBuffer is nil"];
+	}
+	if ((indirectBufferOffset & 3) != 0) {
+		[NSException raise: NSInvalidArgumentException format: @"MTLRenderCommandEncoder: indirectBufferOffset %lu must be 4-byte aligned", (unsigned long)indirectBufferOffset];
+	}
+	const NSUInteger length = [indirectRangeBuffer length];
+	if (indirectBufferOffset > length || length - indirectBufferOffset < sizeof(MTLIndirectCommandBufferExecutionRange)) {
+		[NSException raise: NSInvalidArgumentException format: @"MTLRenderCommandEncoder: indirectBufferOffset %lu out of range for length %lu", (unsigned long)indirectBufferOffset, (unsigned long)length];
+	}
+	const void* contents = [indirectRangeBuffer contents];
+	if (contents == NULL) {
+		[NSException raise: NSInvalidArgumentException format: @"MTLRenderCommandEncoder: indirectRangeBuffer has no CPU-accessible contents"];
+	}
+	// The commands are replayed by the CPU while encoding, so the range is read now as well: a range that
+	// the GPU writes earlier in the same command buffer is not seen.
+	MTLIndirectCommandBufferExecutionRange range;
+	std::memcpy(&range, static_cast<const uint8_t*>(contents) + indirectBufferOffset, sizeof(range));
+	[self executeCommandsInBuffer: indirectCommandBuffer withRange: NSMakeRange(range.location, range.length)];
+#endif
+}
+
 - (void)setTriangleFillMode: (MTLTriangleFillMode)fillMode
 {
 	_encoder->setTriangleFillMode(static_cast<Indium::TriangleFillMode>(fillMode));
@@ -792,6 +829,11 @@ MTL_UNSUPPORTED_CLASS
 - (void)setCullMode: (MTLCullMode)cullMode
 {
 	_encoder->setCullMode(static_cast<Indium::CullMode>(cullMode));
+}
+
+- (void)setDepthTestMinBound: (float)minBound maxBound: (float)maxBound
+{
+	_encoder->setDepthTestBounds(minBound, maxBound);
 }
 
 - (void)setDepthClipMode: (MTLDepthClipMode)depthClipMode
@@ -874,6 +916,25 @@ MTL_UNSUPPORTED_CLASS
 {
 	// MTLBarrierScope and MTLRenderStages have the same bit values as Indium's flags
 	_encoder->memoryBarrier(static_cast<Indium::BarrierScope>(scope), static_cast<Indium::RenderStages>(after), static_cast<Indium::RenderStages>(before));
+}
+
+// indium has no barrier on particular resources in a render pass, so every kind of resource is covered
+- (void)memoryBarrierWithResources: (const id<MTLResource> __nonnull [__nonnull])resources
+                             count: (NSUInteger)count
+                       afterStages: (MTLRenderStages)after
+                      beforeStages: (MTLRenderStages)before
+{
+	[self memoryBarrierWithScope: MTLBarrierScopeBuffers | MTLBarrierScopeTextures | MTLBarrierScopeRenderTargets
+	                 afterStages: after
+	                beforeStages: before];
+}
+
+// Later fragment shaders may read what earlier draws wrote to the render targets.
+- (void)textureBarrier
+{
+	[self memoryBarrierWithScope: MTLBarrierScopeRenderTargets
+	                 afterStages: MTLRenderStageFragment
+	                beforeStages: MTLRenderStageFragment];
 }
 
 - (void)updateFence: (id<MTLFence>)fence
@@ -967,6 +1028,50 @@ MTL_UNSUPPORTED_CLASS
 	_encoder->setVertexBytes(bytes, length, index);
 }
 
+- (void)setVertexAttributeStride: (NSUInteger)stride atIndex: (NSUInteger)index
+{
+	if (stride != MTLAttributeStrideStatic) {
+		_encoder->setVertexBufferStride(stride, index);
+	}
+}
+
+- (void)setVertexBuffer: (id<MTLBuffer>)buffer
+                 offset: (NSUInteger)offset
+        attributeStride: (NSUInteger)stride
+                atIndex: (NSUInteger)index
+{
+	[self setVertexBuffer: buffer offset: offset atIndex: index];
+	[self setVertexAttributeStride: stride atIndex: index];
+}
+
+- (void)setVertexBuffers: (const id<MTLBuffer>*)buffers
+                 offsets: (const NSUInteger*)offsets
+        attributeStrides: (const NSUInteger*)strides
+               withRange: (NSRange)range
+{
+	[self setVertexBuffers: buffers offsets: offsets withRange: range];
+	for (NSUInteger i = 0; i < range.length; ++i) {
+		[self setVertexAttributeStride: strides[i] atIndex: range.location + i];
+	}
+}
+
+- (void)setVertexBufferOffset: (NSUInteger)offset
+              attributeStride: (NSUInteger)stride
+                      atIndex: (NSUInteger)index
+{
+	[self setVertexBufferOffset: offset atIndex: index];
+	[self setVertexAttributeStride: stride atIndex: index];
+}
+
+- (void)setVertexBytes: (const void*)bytes
+                length: (NSUInteger)length
+       attributeStride: (NSUInteger)stride
+               atIndex: (NSUInteger)index
+{
+	[self setVertexBytes: bytes length: length atIndex: index];
+	[self setVertexAttributeStride: stride atIndex: index];
+}
+
 - (void)setVertexTexture: (id<MTLTexture>)texture
                 atIndex: (NSUInteger)index
 {
@@ -1030,6 +1135,35 @@ MTL_UNSUPPORTED_CLASS
 	}
 	_vertexSamplerSlots.forget(range.location, range.length);
 	_encoder->setVertexSamplerStates(tmp, std::vector<float>(lodMinClamps, lodMinClamps + range.length), std::vector<float>(lodMaxClamps, lodMaxClamps + range.length), NSRangeToIndium(range));
+}
+
+- (void)setVertexVisibleFunctionTable: (id<MTLVisibleFunctionTable>)functionTable
+                        atBufferIndex: (NSUInteger)bufferIndex
+{
+	// a table is the buffer of its entries (MTLVisibleFunctionTableInternal)
+	[self setVertexBuffer: (id<MTLBuffer>)functionTable offset: 0 atIndex: bufferIndex];
+}
+
+- (void)setVertexVisibleFunctionTables: (const id<MTLVisibleFunctionTable>*)functionTables
+                       withBufferRange: (NSRange)range
+{
+	for (NSUInteger i = 0; i < range.length; ++i) {
+		[self setVertexVisibleFunctionTable: functionTables[i] atBufferIndex: range.location + i];
+	}
+}
+
+- (void)setFragmentVisibleFunctionTable: (id<MTLVisibleFunctionTable>)functionTable
+                          atBufferIndex: (NSUInteger)bufferIndex
+{
+	[self setFragmentBuffer: (id<MTLBuffer>)functionTable offset: 0 atIndex: bufferIndex];
+}
+
+- (void)setFragmentVisibleFunctionTables: (const id<MTLVisibleFunctionTable>*)functionTables
+                         withBufferRange: (NSRange)range
+{
+	for (NSUInteger i = 0; i < range.length; ++i) {
+		[self setFragmentVisibleFunctionTable: functionTables[i] atBufferIndex: range.location + i];
+	}
 }
 
 - (void)setFragmentBuffer: (id<MTLBuffer>)buffer

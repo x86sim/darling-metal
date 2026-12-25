@@ -13,6 +13,8 @@
 #import <Metal/MTLResourceInternal.h>
 #import <Metal/stubs.h>
 
+#import <Metal/MTLIndirectCommandBufferInternal.h>
+
 @implementation MTLComputePassSampleBufferAttachmentDescriptor
 
 #if DARLING_METAL_ENABLED
@@ -299,6 +301,13 @@ MTL_UNSUPPORTED_CLASS
 	_encoder->setComputePipelineState(MTLComputePipelineStateGetIndium(state));
 }
 
+- (void)executeCommandsInBuffer: (id<MTLIndirectCommandBuffer>)indirectCommandBuffer withRange: (NSRange)executionRange
+{
+#if __LP64__
+	[(MTLIndirectCommandBufferInternal*)indirectCommandBuffer executeRange: executionRange withComputeEncoder: self];
+#endif
+}
+
 - (void)setStageInRegion:(MTLRegion)region
 {
 	_encoder->setStageInRegion(MTLRegionToIndium(region));
@@ -323,6 +332,21 @@ MTL_UNSUPPORTED_CLASS
 		indiumOffsets.push_back(offsets[i]);
 	}
 	_encoder->setBuffers(indiumBuffers, indiumOffsets, NSRangeToIndium(range));
+}
+
+- (void)setVisibleFunctionTable: (id<MTLVisibleFunctionTable>)functionTable
+                  atBufferIndex: (NSUInteger)bufferIndex
+{
+	// a table is the buffer of its entries (MTLVisibleFunctionTableInternal)
+	[self setBuffer: (id<MTLBuffer>)functionTable offset: 0 atIndex: bufferIndex];
+}
+
+- (void)setVisibleFunctionTables: (const id<MTLVisibleFunctionTable>*)functionTables
+                 withBufferRange: (NSRange)range
+{
+	for (NSUInteger i = 0; i < range.length; ++i) {
+		[self setVisibleFunctionTable: functionTables[i] atBufferIndex: range.location + i];
+	}
 }
 
 - (void)setBufferOffset: (NSUInteger)offset

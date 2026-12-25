@@ -130,12 +130,20 @@ typedef MTLBindingAccess MTLArgumentAccess;
  *
  * This is a value: every property stores what the caller set and returns it
  * unchanged, so nothing here has to be backed by a device, a library or a
- * shader. It is the *reflection* object, MTLArgument, that indium would have to
- * produce and cannot, so -newArgumentEncoderWithBufferIndex: on MTLFunction
- * refuses instead of handing back an encoder built on a guessed layout.
+ * shader.
  */
 MTL_EXPORT
 @interface MTLArgumentDescriptor : NSObject <NSCopying>
+{
+	// declared here because the 32-bit runtime cannot add instance variables in the implementation
+@private
+	NSUInteger _index;
+	MTLDataType _dataType;
+	MTLArgumentAccess _access;
+	NSUInteger _arrayLength;
+	MTLTextureType _textureType;
+	NSUInteger _constantBlockAlignment;
+}
 
 + (MTLArgumentDescriptor*)argumentDescriptor;
 

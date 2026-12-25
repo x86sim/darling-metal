@@ -7,6 +7,8 @@
 #import <Metal/stubs.h>
 #import <Metal/MTLLibraryInternal.h>
 #import <Metal/MTLPipelineInternal.h>
+#import <Metal/MTLLinkedFunctions.h>
+#import <Metal/MTLVisibleFunctionTableInternal.h>
 #import <Metal/MTLDevice.h>
 
 #include <map>
@@ -77,11 +79,35 @@
 	_supportAddingVertexBinaryFunctions = NO;
 	_supportAddingFragmentBinaryFunctions = NO;
 	_binaryArchives = nil;
-	_vertexLinkedFunctions = nil;
-	_fragmentLinkedFunctions = nil;
+	_vertexLinkedFunctions = [MTLLinkedFunctions new];
+	_fragmentLinkedFunctions = [MTLLinkedFunctions new];
 	_fragmentPreloadedLibraries = [NSArray new];
 	_vertexPreloadedLibraries = [NSArray new];
 	_label = nil;
+}
+
+// QUIRK: the vertex descriptor and the linked functions never read as nil: a new or reset descriptor has empty
+// ones, and setting nil gives an empty one again. Not documented. Evidence: black-box observation on an Apple M2,
+// macOS 27.3. Test: render_pipeline_vertex_descriptor.
+- (void)setVertexDescriptor: (MTLVertexDescriptor*)vertexDescriptor
+{
+	MTLVertexDescriptor* value = vertexDescriptor ? [vertexDescriptor copy] : [MTLVertexDescriptor new];
+	[_vertexDescriptor release];
+	_vertexDescriptor = value;
+}
+
+- (void)setVertexLinkedFunctions: (MTLLinkedFunctions*)linkedFunctions
+{
+	MTLLinkedFunctions* value = linkedFunctions ? [linkedFunctions copy] : [MTLLinkedFunctions new];
+	[_vertexLinkedFunctions release];
+	_vertexLinkedFunctions = value;
+}
+
+- (void)setFragmentLinkedFunctions: (MTLLinkedFunctions*)linkedFunctions
+{
+	MTLLinkedFunctions* value = linkedFunctions ? [linkedFunctions copy] : [MTLLinkedFunctions new];
+	[_fragmentLinkedFunctions release];
+	_fragmentLinkedFunctions = value;
 }
 
 // sampleCount is the older name of rasterSampleCount; the two are the same setting
@@ -251,8 +277,8 @@ MTL_UNSUPPORTED_CLASS
 		static_cast<bool>(_supportAddingVertexBinaryFunctions),
 		static_cast<bool>(_supportAddingFragmentBinaryFunctions),
 		{}, // TODO
-		nullptr, // TODO
-		nullptr, // TODO
+		MTLLinkedFunctionsToIndium(_vertexLinkedFunctions),
+		MTLLinkedFunctionsToIndium(_fragmentLinkedFunctions),
 	};
 }
 
@@ -493,6 +519,32 @@ const std::shared_ptr<Indium::RenderPipelineState>& MTLRenderPipelineStateGetInd
 	[_device release];
 	[_label release];
 	[super dealloc];
+}
+
+- (id<MTLFunctionHandle>)functionHandleWithFunction: (id<MTLFunction>)function
+                                              stage: (MTLRenderStages)stage
+{
+	if (!MTLObjectIsInstanceOf(function, [MTLFunctionInternal class])) {
+		return nil;
+	}
+	auto handle = _state->functionHandle(((MTLFunctionInternal*)function).function, static_cast<Indium::RenderStages>(stage));
+	if (!handle) {
+		return nil;
+	}
+	return [[[MTLFunctionHandleInternal alloc] initWithHandle: handle device: _device] autorelease];
+}
+
+- (id<MTLVisibleFunctionTable>)newVisibleFunctionTableWithDescriptor: (MTLVisibleFunctionTableDescriptor*)descriptor
+                                                               stage: (MTLRenderStages)stage
+{
+	if (descriptor == nil) {
+		return nil;
+	}
+	auto table = _state->newVisibleFunctionTable(Indium::VisibleFunctionTableDescriptor { descriptor.functionCount }, static_cast<Indium::RenderStages>(stage));
+	if (!table) {
+		return nil;
+	}
+	return [[MTLVisibleFunctionTableInternal alloc] initWithTable: table device: _device];
 }
 
 #else

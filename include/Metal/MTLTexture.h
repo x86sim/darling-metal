@@ -85,6 +85,7 @@ MTL_EXPORT
 @property(readonly, nonatomic) MTLTextureSwizzleChannels swizzle;
 @property(readonly) IOSurfaceRef iosurface;
 @property(readonly) NSUInteger iosurfacePlane;
+@property(readonly) MTLResourceID gpuResourceID;
 
 // The buffer a texture made with -[MTLBuffer newTextureWithDescriptor:offset:bytesPerRow:] reads its rows from, where
 // they start and how far apart they are; nil and 0 for any other texture.
@@ -102,10 +103,10 @@ MTL_EXPORT
 
 - (id<MTLTexture>)newTextureViewWithPixelFormat: (MTLPixelFormat)pixelFormat;
 
-- (id<MTLTexture>)newTextureViewWithPixelFormat: (MTLPixelFormat)pixelFormat
-                                    textureType: (MTLTextureType)textureType
-                                         levels: (NSRange)levelRange
-                                         slices: (NSRange)sliceRange;
+- (nullable id<MTLTexture>)newTextureViewWithPixelFormat: (MTLPixelFormat)pixelFormat
+                                             textureType: (MTLTextureType)textureType
+                                                  levels: (NSRange)levelRange
+                                                  slices: (NSRange)sliceRange NS_REFINED_FOR_SWIFT;
 
 - (id<MTLTexture>)newTextureViewWithPixelFormat: (MTLPixelFormat)pixelFormat
                                     textureType: (MTLTextureType)textureType

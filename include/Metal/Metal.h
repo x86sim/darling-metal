@@ -4,6 +4,8 @@
 #ifndef _METAL_METAL_H_
 #define _METAL_METAL_H_
 
+#import <Metal/MTL4ArgumentTable.h>
+#import <Metal/MTL4RenderPass.h>
 #import <Metal/MTLAccelerationStructure.h>
 #import <Metal/MTLAccelerationStructureDescriptor.h>
 #import <Metal/MTLAccelerationStructureGeometryDescriptor.h>
@@ -31,6 +33,8 @@
 #import <Metal/MTLFence.h>
 #import <Metal/MTLFunctionConstantValues.h>
 #import <Metal/MTLFunctionDescriptor.h>
+#import <Metal/MTLFunctionHandle.h>
+#import <Metal/MTLFunctionStitching.h>
 #import <Metal/MTLHeap.h>
 #import <Metal/MTLIndirectCommandBuffer.h>
 #import <Metal/MTLIntersectionFunctionTable.h>
@@ -47,11 +51,13 @@
 #import <Metal/MTLSamplerDescriptor.h>
 #import <Metal/MTLSamplerState.h>
 #import <Metal/MTLSharedEvent.h>
+#import <Metal/MTLStageInputOutputDescriptor.h>
 #import <Metal/MTLStencilDescriptor.h>
 #import <Metal/MTLTexture.h>
 #import <Metal/MTLTextureDescriptor.h>
 #import <Metal/MTLTileRenderPipeline.h>
 #import <Metal/MTLTypes.h>
 #import <Metal/MTLVertexDescriptor.h>
+#import <Metal/MTLVisibleFunctionTable.h>
 
 #endif // _METAL_METAL_H_

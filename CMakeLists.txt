@@ -85,11 +85,14 @@ add_framework(Metal
 	VERSION ${FRAMEWORK_VERSION}
 
 	SOURCES
+		src/Metal/MTL4ArgumentTable.mm
+		src/Metal/MTL4RenderPass.mm
 		src/Metal/MTLAccelerationStructure.mm
 		src/Metal/MTLAccelerationStructureDescriptor.mm
 		src/Metal/MTLAccelerationStructureGeometryDescriptor.mm
 		src/Metal/MTLArgument.mm
 		src/Metal/MTLArgumentDescriptor.mm
+		src/Metal/MTLArgumentEncoder.mm
 		src/Metal/MTLBinaryArchive.mm
 		src/Metal/MTLBlitPass.mm
 		src/Metal/MTLBlitCommandEncoder.mm
@@ -112,12 +115,15 @@ add_framework(Metal
 		src/Metal/MTLFence.mm
 		src/Metal/MTLFunctionConstantValues.mm
 		src/Metal/MTLFunctionDescriptor.mm
+		src/Metal/MTLFunctionStitching.mm
 		src/Metal/MTLHeap.mm
 		src/Metal/MTLIndirectCommandBuffer.mm
+		src/Metal/MTLIndirectCommandBufferExecution.mm
 		src/Metal/MTLIntersectionFunctionTable.mm
 		src/Metal/MTLIOSurfaceCopy.mm
 		src/Metal/MTLLibrary.mm
 		src/Metal/MTLLinkedFunctions.mm
+		src/Metal/MTLVisibleFunctionTable.mm
 		src/Metal/MTLMSLReflection.mm
 		src/Metal/MTLPipeline.mm
 		src/Metal/MTLRenderCommandEncoder.mm
@@ -127,9 +133,11 @@ add_framework(Metal
 		src/Metal/MTLSamplerState.mm
 		src/Metal/MTLSharedEvent.mm
 		src/Metal/MTLStencilDescriptor.mm
+		src/Metal/MTLStageInputOutputDescriptor.mm
 		src/Metal/MTLTexture.mm
 		src/Metal/MTLTextureHandoff.mm
 		src/Metal/MTLTextureDescriptor.mm
+		src/Metal/MTLVisibleFunctionTable.mm
 		src/Metal/MTLTileRenderPipeline.mm
 		src/Metal/MTLVertexDescriptor.mm
 		src/Metal/Metal.mm
@@ -278,6 +286,8 @@ add_framework(MetalPerformanceShaders
 		src/MPSImageScale.m
 		src/MPSImageConversion.m
 		src/MPSMatrix.m
+		src/MPSNDArray.m
+		src/MPSCommandBuffer.m
 
 	DEPENDENCIES
 		system

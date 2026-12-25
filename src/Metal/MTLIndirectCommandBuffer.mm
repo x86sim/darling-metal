@@ -3,13 +3,11 @@
 
 #import <Metal/MTLIndirectCommandBuffer.h>
 
-#if __LP64__
-
-
 @implementation MTLIndirectCommandBufferDescriptor
 
 @synthesize inheritPipelineState = _inheritPipelineState;
 @synthesize inheritBuffers = _inheritBuffers;
+@synthesize supportDynamicAttributeStride = _supportDynamicAttributeStride;
 @synthesize maxVertexBufferBindCount = _maxVertexBufferBindCount;
 @synthesize maxFragmentBufferBindCount = _maxFragmentBufferBindCount;
 @synthesize maxKernelBufferBindCount = _maxKernelBufferBindCount;
@@ -22,6 +20,7 @@
 
 	copy.inheritPipelineState = _inheritPipelineState;
 	copy.inheritBuffers = _inheritBuffers;
+	copy.supportDynamicAttributeStride = _supportDynamicAttributeStride;
 	copy.maxVertexBufferBindCount = _maxVertexBufferBindCount;
 	copy.maxFragmentBufferBindCount = _maxFragmentBufferBindCount;
 	copy.maxKernelBufferBindCount = _maxKernelBufferBindCount;
@@ -31,5 +30,3 @@
 }
 
 @end
-
-#endif // __LP64__

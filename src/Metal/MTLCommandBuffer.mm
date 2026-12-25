@@ -446,6 +446,21 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 	[self presentDrawable: drawable];
 }
 
+- (void)pushDebugGroup: (NSString*)string
+{
+	// the group only names a span of commands for capture tools
+}
+
+- (void)popDebugGroup
+{
+}
+
+- (id<MTLLogContainer>)logs
+{
+	// shaders cannot log, so there is never a message
+	return (id<MTLLogContainer>)[NSArray array];
+}
+
 - (void)enqueue
 {
 	// Reserves the buffer's place in the queue's execution order: the buffers of a queue run in the order they were
@@ -522,6 +537,7 @@ static CFTimeInterval MTLLoadTime(uint64_t* slot)
 #else
 
 @dynamic commandQueue;
+@dynamic logs;
 @dynamic device;
 @dynamic label;
 @dynamic status;
@@ -539,8 +555,9 @@ MTL_UNSUPPORTED_CLASS
 
 @end
 
-#if DARLING_METAL_ENABLED
 MTL_EXTERN NSErrorDomain const MTLCommandBufferErrorDomain = @"MTLCommandBufferErrorDomain";
+
+#if DARLING_METAL_ENABLED
 // Value printed from the constant of macOS's own Metal; name from the public MTLCommandBuffer.h.
 MTL_EXTERN NSErrorUserInfoKey const MTLCommandBufferEncoderInfoErrorKey = @"MTLCommandBufferEncoderInfoErrorKey";
 #endif

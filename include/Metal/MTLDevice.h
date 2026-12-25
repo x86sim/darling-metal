@@ -15,6 +15,7 @@
 #import <Metal/MTLEvent.h>
 #import <Metal/MTLFence.h>
 #import <Metal/MTLCounters.h>
+#import <Metal/MTLArgumentDescriptor.h>
 
 METAL_DECLARATIONS_BEGIN
 
@@ -24,10 +25,15 @@ typedef struct MTLSizeAndAlign {
 	NSUInteger align;
 } MTLSizeAndAlign;
 
+@protocol MTLArgumentEncoder;
+@protocol MTLIndirectCommandBuffer;
+@protocol MTLLibrary;
 @protocol MTLComputePipelineState;
 @protocol MTLFunction;
 @protocol MTLCommandQueue;
 @class MTLCommandQueueDescriptor;
+@class MTLCompileOptions;
+@class MTLIndirectCommandBufferDescriptor;
 @protocol MTLDevice;
 @protocol MTLBuffer;
 @protocol MTLLibrary;
@@ -44,6 +50,7 @@ typedef struct MTLSizeAndAlign {
 @class MTLBinaryArchiveDescriptor;
 @protocol MTLResidencySet;
 @class MTLResidencySetDescriptor;
+@class MTLStitchedLibraryDescriptor;
 
 @class MTLCompileOptions;
 @class MTLComputePipelineDescriptor;
@@ -77,16 +84,16 @@ typedef void (^MTLNewComputePipelineStateWithReflectionCompletionHandler)(id<MTL
 typedef void (^MTLNewRenderPipelineStateCompletionHandler)(id<MTLRenderPipelineState> renderPipelineState, NSError* error);
 typedef void (^MTLNewRenderPipelineStateWithReflectionCompletionHandler)(id<MTLRenderPipelineState> renderPipelineState, MTLRenderPipelineReflection* reflection, NSError* error);
 
-typedef NSString* MTLDeviceNotificationName;
-typedef void (^MTLDeviceNotificationHandler)(id<MTLDevice> device, MTLDeviceNotificationName notifyName);
+typedef NSString* MTLDeviceNotificationName NS_EXTENSIBLE_STRING_ENUM;
+typedef void (^MTLDeviceNotificationHandler)(id<MTLDevice> _Nonnull device, MTLDeviceNotificationName _Nonnull notifyName);
 
-MTL_EXPORT MTL_EXTERN const MTLDeviceNotificationName MTLDeviceWasAddedNotification;
-MTL_EXPORT MTL_EXTERN const MTLDeviceNotificationName MTLDeviceRemovalRequestedNotification;
-MTL_EXPORT MTL_EXTERN const MTLDeviceNotificationName MTLDeviceWasRemovedNotification;
+MTL_EXPORT MTL_EXTERN const MTLDeviceNotificationName _Nonnull MTLDeviceWasAddedNotification;
+MTL_EXPORT MTL_EXTERN const MTLDeviceNotificationName _Nonnull MTLDeviceRemovalRequestedNotification;
+MTL_EXPORT MTL_EXTERN const MTLDeviceNotificationName _Nonnull MTLDeviceWasRemovedNotification;
 
 MTL_EXPORT id<MTLDevice> MTLCreateSystemDefaultDevice(void);
 MTL_EXPORT NSArray<id<MTLDevice>>* MTLCopyAllDevices(void);
-MTL_EXPORT NSArray<id<MTLDevice>>* MTLCopyAllDevicesWithObserver(id<NSObject>* observer, MTLDeviceNotificationHandler handler);
+MTL_EXPORT NSArray<id<MTLDevice>>* _Nonnull MTLCopyAllDevicesWithObserver(id<NSObject> _Nullable * _Nonnull observer, MTLDeviceNotificationHandler _Nonnull handler) NS_REFINED_FOR_SWIFT;
 MTL_EXPORT void MTLRemoveDeviceObserver(id<NSObject> observer);
 
 typedef NS_ENUM(NSUInteger, MTLFeatureSet) {
@@ -181,6 +188,8 @@ typedef NS_ENUM(NSInteger, MTLSparsePageSize) {
 	MTLSparsePageSize64 = 102,
 	MTLSparsePageSize256 = 103,
 };
+
+typedef void (^MTLNewLibraryCompletionHandler)(id<MTLLibrary> _Nullable library, NSError* _Nullable error);
 
 @protocol MTLDevice <NSObject>
 
@@ -407,6 +416,30 @@ typedef NS_ENUM(NSInteger, MTLSparsePageSize) {
 
 - (nullable id<MTLResidencySet>)newResidencySetWithDescriptor: (MTLResidencySetDescriptor*)descriptor
                                                         error: (NSError**)error;
+
+- (void)newLibraryWithSource: (NSString*)source
+                     options: (nullable MTLCompileOptions*)options
+           completionHandler: (MTLNewLibraryCompletionHandler)completionHandler;
+
+/* Always nil with MTLLibraryErrorUnsupported: nothing here combines functions. */
+- (nullable id<MTLLibrary>)newLibraryWithStitchedDescriptor: (MTLStitchedLibraryDescriptor*)descriptor
+                                                      error: (NSError**)error;
+
+- (void)newLibraryWithStitchedDescriptor: (MTLStitchedLibraryDescriptor*)descriptor
+                       completionHandler: (MTLNewLibraryCompletionHandler)completionHandler;
+
+@property(readonly) uint64_t peerGroupID;
+@property(readonly) uint32_t peerIndex;
+@property(readonly) uint32_t peerCount;
+@property(readonly, getter=areBarycentricCoordsSupported) BOOL barycentricCoordsSupported;
+
+- (void)getDefaultSamplePositions: (MTLSamplePosition*)positions count: (NSUInteger)count NS_REFINED_FOR_SWIFT;
+- (NSUInteger)minimumTextureBufferAlignmentForPixelFormat: (MTLPixelFormat)format;
+
+- (nullable id<MTLArgumentEncoder>)newArgumentEncoderWithArguments: (NSArray<MTLArgumentDescriptor*>*)arguments;
+- (nullable id<MTLIndirectCommandBuffer>)newIndirectCommandBufferWithDescriptor: (MTLIndirectCommandBufferDescriptor*)descriptor
+                                                             maxCommandCount: (NSUInteger)maxCount
+                                                                     options: (MTLResourceOptions)options;
 
 // TODO: other methods and properties
 

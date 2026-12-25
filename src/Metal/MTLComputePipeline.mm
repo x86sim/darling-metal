@@ -6,6 +6,8 @@
 #import <Metal/MTLLibraryInternal.h>
 #import <Metal/MTLTypesInternal.h>
 #import <Metal/MTLDevice.h>
+#import <Metal/MTLLinkedFunctions.h>
+#import <Metal/MTLVisibleFunctionTableInternal.h>
 #import <Metal/stubs.h>
 
 @implementation MTLComputePipelineDescriptor
@@ -25,7 +27,7 @@
 		_buffers = [MTLPipelineBufferDescriptorArray new];
 		_supportIndirectCommandBuffers = NO; // TODO: check what the actual default is
 		_preloadedLibraries = [NSArray new];
-		_linkedFunctions = nil;
+		_linkedFunctions = [MTLLinkedFunctions new];
 		_supportAddingBinaryFunctions = NO; // TODO: check what the actual default is
 		_binaryArchives = nil;
 	}
@@ -67,6 +69,16 @@
 	copy.label = self.label;
 
 	return copy;
+}
+
+// QUIRK: linkedFunctions never reads as nil: a new or reset descriptor has an empty one, and setting nil gives an
+// empty one again. Not documented. Evidence: black-box observation on an Apple M2, macOS 27.3.
+// Test: render_pipeline_vertex_descriptor.
+- (void)setLinkedFunctions: (MTLLinkedFunctions*)linkedFunctions
+{
+	MTLLinkedFunctions* value = linkedFunctions ? [linkedFunctions copy] : [MTLLinkedFunctions new];
+	[_linkedFunctions release];
+	_linkedFunctions = value;
 }
 
 - (NSArray<id<MTLDynamicLibrary>>*)insertLibraries
@@ -135,7 +147,7 @@ MTL_UNSUPPORTED_CLASS
 		{}, // TODO
 		static_cast<bool>(_supportIndirectCommandBuffers),
 		{}, // TODO
-		nullptr, // TODO
+		MTLLinkedFunctionsToIndium(_linkedFunctions),
 		static_cast<bool>(_supportAddingBinaryFunctions),
 		{}, // TODO
 		MTLSizeToIndium(_requiredThreadsPerThreadgroup),
@@ -192,8 +204,14 @@ const std::shared_ptr<Indium::ComputePipelineState>& MTLComputePipelineStateGetI
 
 - (id<MTLFunctionHandle>)functionHandleWithFunction: (id<MTLFunction>)function
 {
-	// TODO
-	return nil;
+	if (!MTLObjectIsInstanceOf(function, [MTLFunctionInternal class])) {
+		return nil;
+	}
+	auto handle = _pso->functionHandle(((MTLFunctionInternal*)function).function);
+	if (!handle) {
+		return nil;
+	}
+	return [[[MTLFunctionHandleInternal alloc] initWithHandle: handle device: _device] autorelease];
 }
 
 - (id<MTLComputePipelineState>)newComputePipelineStateWithAdditionalBinaryFunctions: (NSArray<id<MTLFunction>>*)functions 
@@ -205,8 +223,14 @@ const std::shared_ptr<Indium::ComputePipelineState>& MTLComputePipelineStateGetI
 
 - (id<MTLVisibleFunctionTable>)newVisibleFunctionTableWithDescriptor: (MTLVisibleFunctionTableDescriptor*)descriptor
 {
-	// TODO
-	return nil;
+	if (descriptor == nil) {
+		return nil;
+	}
+	auto table = _pso->newVisibleFunctionTable(Indium::VisibleFunctionTableDescriptor { descriptor.functionCount });
+	if (!table) {
+		return nil;
+	}
+	return [[MTLVisibleFunctionTableInternal alloc] initWithTable: table device: _device];
 }
 
 - (id<MTLIntersectionFunctionTable>)newIntersectionFunctionTableWithDescriptor: (MTLIntersectionFunctionTableDescriptor*)descriptor
