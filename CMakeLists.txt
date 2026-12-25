@@ -90,6 +90,7 @@ add_framework(Metal
 		src/Metal/MTLAccelerationStructureGeometryDescriptor.mm
 		src/Metal/MTLArgument.mm
 		src/Metal/MTLArgumentDescriptor.mm
+		src/Metal/MTLArgumentEncoder.mm
 		src/Metal/MTLBinaryArchive.mm
 		src/Metal/MTLBlitPass.mm
 		src/Metal/MTLBlitCommandEncoder.mm
@@ -114,6 +115,7 @@ add_framework(Metal
 		src/Metal/MTLFunctionDescriptor.mm
 		src/Metal/MTLHeap.mm
 		src/Metal/MTLIndirectCommandBuffer.mm
+		src/Metal/MTLIndirectCommandBufferExecution.mm
 		src/Metal/MTLIntersectionFunctionTable.mm
 		src/Metal/MTLIOSurfaceCopy.mm
 		src/Metal/MTLLibrary.mm
@@ -127,6 +129,7 @@ add_framework(Metal
 		src/Metal/MTLSamplerState.mm
 		src/Metal/MTLSharedEvent.mm
 		src/Metal/MTLStencilDescriptor.mm
+		src/Metal/MTLStageInputOutputDescriptor.mm
 		src/Metal/MTLTexture.mm
 		src/Metal/MTLTextureHandoff.mm
 		src/Metal/MTLTextureDescriptor.mm
