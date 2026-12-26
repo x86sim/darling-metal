@@ -4,12 +4,21 @@
 #ifndef _METAL_MTLRENDERPIPELINE_H_
 #define _METAL_MTLRENDERPIPELINE_H_
 
+#import <Metal/MTLAPITypes.h>
 #import <Metal/MTLDefines.h>
 #import <Foundation/Foundation.h>
 #import <Metal/MTLPipeline.h>
 #import <Metal/MTLPixelFormat.h>
 
 METAL_DECLARATIONS_BEGIN
+
+@protocol MTL4BinaryFunction;
+@protocol MTLIntersectionFunctionTable;
+@class MTL4PipelineDescriptor;
+@class MTL4RenderPipelineBinaryFunctionsDescriptor;
+@class MTLIntersectionFunctionTableDescriptor;
+@class MTLRenderPipelineFunctionsDescriptor;
+@class MTLRenderPipelineReflection;
 
 @protocol MTLFunction;
 @protocol MTLBinaryArchive;
@@ -158,6 +167,45 @@ MTL_EXPORT
 
 - (void)reset;
 
+@property(nonatomic) MTLShaderValidation shaderValidation;
+@end
+
+// The descriptor of a pipeline with mesh and object functions. Darling renders none: a device fails to create its state.
+MTL_EXPORT
+@interface MTLMeshRenderPipelineDescriptor : NSObject <NSCopying>
+
+@property(nullable, copy, nonatomic) NSString* label;
+@property(nullable, readwrite, nonatomic, strong) id<MTLFunction> objectFunction;
+@property(nullable, readwrite, nonatomic, strong) id<MTLFunction> meshFunction;
+@property(nullable, readwrite, nonatomic, strong) id<MTLFunction> fragmentFunction;
+@property(readwrite, nonatomic) NSUInteger maxTotalThreadsPerObjectThreadgroup;
+@property(readwrite, nonatomic) NSUInteger maxTotalThreadsPerMeshThreadgroup;
+@property(readwrite, nonatomic) BOOL objectThreadgroupSizeIsMultipleOfThreadExecutionWidth;
+@property(readwrite, nonatomic) BOOL meshThreadgroupSizeIsMultipleOfThreadExecutionWidth;
+@property(readwrite, nonatomic) NSUInteger payloadMemoryLength;
+@property(readwrite, nonatomic) NSUInteger maxTotalThreadgroupsPerMeshGrid;
+@property(readonly) MTLPipelineBufferDescriptorArray* objectBuffers;
+@property(readonly) MTLPipelineBufferDescriptorArray* meshBuffers;
+@property(readonly) MTLPipelineBufferDescriptorArray* fragmentBuffers;
+@property(readonly) MTLRenderPipelineColorAttachmentDescriptorArray* colorAttachments;
+@property(nonatomic) MTLPixelFormat depthAttachmentPixelFormat;
+@property(nonatomic) MTLPixelFormat stencilAttachmentPixelFormat;
+@property(readwrite, nonatomic) NSUInteger rasterSampleCount;
+@property(readwrite, nonatomic, getter=isAlphaToCoverageEnabled) BOOL alphaToCoverageEnabled;
+@property(readwrite, nonatomic, getter=isAlphaToOneEnabled) BOOL alphaToOneEnabled;
+@property(readwrite, nonatomic, getter=isRasterizationEnabled) BOOL rasterizationEnabled;
+@property(readwrite, nonatomic) NSUInteger maxVertexAmplificationCount;
+
+- (void)reset;
+
+@property(nonatomic, copy) NSArray<id<MTLBinaryArchive>> * _Nullable binaryArchives;
+@property(nonatomic, copy) MTLLinkedFunctions * _Null_unspecified fragmentLinkedFunctions;
+@property(nonatomic, copy) MTLLinkedFunctions * _Null_unspecified meshLinkedFunctions;
+@property(nonatomic, copy) MTLLinkedFunctions * _Null_unspecified objectLinkedFunctions;
+@property(nonatomic) MTLSize requiredThreadsPerMeshThreadgroup;
+@property(nonatomic) MTLSize requiredThreadsPerObjectThreadgroup;
+@property(nonatomic) MTLShaderValidation shaderValidation;
+@property(nonatomic) BOOL supportIndirectCommandBuffers;
 @end
 
 // declared here rather than with the render encoder, which imports this header
@@ -186,6 +234,26 @@ typedef NS_OPTIONS(NSUInteger, MTLRenderStages) {
 - (id<MTLVisibleFunctionTable>)newVisibleFunctionTableWithDescriptor: (MTLVisibleFunctionTableDescriptor*)descriptor
                                                                stage: (MTLRenderStages)stage;
 
+- (id<MTLFunctionHandle> _Nullable)functionHandleWithBinaryFunction: (id<MTL4BinaryFunction> _Nonnull)a0 stage: (MTLRenderStages)a1;
+- (id<MTLFunctionHandle> _Nullable)functionHandleWithName: (NSString * _Nonnull)a0 stage: (MTLRenderStages)a1;
+- (NSUInteger)imageblockMemoryLengthForDimensions: (MTLSize)a0;
+- (NSUInteger)imageblockSampleLength;
+- (NSUInteger)maxTotalThreadgroupsPerMeshGrid;
+- (NSUInteger)maxTotalThreadsPerMeshThreadgroup;
+- (NSUInteger)maxTotalThreadsPerObjectThreadgroup;
+- (NSUInteger)maxTotalThreadsPerThreadgroup;
+- (NSUInteger)meshThreadExecutionWidth;
+- (id<MTLIntersectionFunctionTable> _Nullable)newIntersectionFunctionTableWithDescriptor: (MTLIntersectionFunctionTableDescriptor * _Nonnull)a0 stage: (MTLRenderStages)a1;
+- (MTL4PipelineDescriptor * _Nonnull)newRenderPipelineDescriptorForSpecialization;
+- (id<MTLRenderPipelineState> _Nullable)newRenderPipelineStateWithAdditionalBinaryFunctions: (MTLRenderPipelineFunctionsDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (id<MTLRenderPipelineState> _Nullable)newRenderPipelineStateWithBinaryFunctions: (MTL4RenderPipelineBinaryFunctionsDescriptor * _Nonnull)a0 error: (NSError * _Nullable * _Nullable)a1;
+- (NSUInteger)objectThreadExecutionWidth;
+- (MTLRenderPipelineReflection * _Nullable)reflection;
+- (MTLSize)requiredThreadsPerMeshThreadgroup;
+- (MTLSize)requiredThreadsPerObjectThreadgroup;
+- (MTLSize)requiredThreadsPerTileThreadgroup;
+- (MTLShaderValidation)shaderValidation;
+- (BOOL)threadgroupSizeMatchesTileSize;
 @end
 
 METAL_DECLARATIONS_END

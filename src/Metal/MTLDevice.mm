@@ -858,6 +858,20 @@ void MTLRemoveDeviceObserver(id<NSObject> observer) {
 	return [[MTLComputePipelineStateInternal alloc] initWithState: pso device: self label: nil];
 }
 
+- (id<MTLRenderPipelineState>)newRenderPipelineStateWithMeshDescriptor: (MTLMeshRenderPipelineDescriptor*)descriptor
+                                                               options: (MTLPipelineOption)options
+                                                            reflection: (MTLAutoreleasedRenderPipelineReflection*)reflection
+                                                                 error: (NSError**)error
+{
+	if (reflection) {
+		*reflection = nil;
+	}
+	if (error) {
+		*error = MTLErrorWithCode(MTLLibraryErrorUnsupported, @"Mesh render pipelines are not supported");
+	}
+	return nil;
+}
+
 - (id<MTLRenderPipelineState>)newRenderPipelineStateWithDescriptor: (MTLRenderPipelineDescriptor*)descriptor
                                                              error: (NSError**)error
 {
@@ -1214,6 +1228,11 @@ static size_t iosurfacePixelSize(MTLPixelFormat format)
 
 - (id<MTLSamplerState>)newSamplerStateWithDescriptor: (MTLSamplerDescriptor*)descriptor
 {
+	// Indium has no minimum or maximum reduction filter
+	if (descriptor.reductionMode != MTLSamplerReductionModeWeightedAverage) {
+		return nil;
+	}
+
 	auto state = _device->newSamplerState([descriptor asIndiumDescriptor]);
 	if (!state) {
 		return nil;

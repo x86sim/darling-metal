@@ -86,6 +86,7 @@ add_framework(Metal
 
 	SOURCES
 		src/Metal/MTL4ArgumentTable.mm
+		src/Metal/MTL4Descriptors.mm
 		src/Metal/MTL4RenderPass.mm
 		src/Metal/MTLAccelerationStructure.mm
 		src/Metal/MTLAccelerationStructureDescriptor.mm
@@ -107,8 +108,23 @@ add_framework(Metal
 		src/Metal/MTLComputeCommandEncoder.mm
 		src/Metal/MTLComputePipeline.mm
 		src/Metal/MTLCounters.mm
+		src/Metal/MTLDataTypeInfo.mm
 		src/Metal/MTLDepthStencilDescriptor.mm
+		src/Metal/MTLDescriptorObjects.mm
 		src/Metal/MTLDevice.mm
+		src/Metal/MTLRenderPipelineExtras.mm
+		src/Metal/MTLComputePipelineExtras.mm
+		src/Metal/MTLTextureExtras.mm
+		src/Metal/MTLBufferExtras.mm
+		src/Metal/MTLBinaryArchiveExtras.mm
+		src/Metal/MTLLibraryExtras.mm
+		src/Metal/MTLHeapExtras.mm
+		src/Metal/MTLCommandBufferExtras.mm
+		src/Metal/MTLArgumentEncoderExtras.mm
+		src/Metal/MTLBlitEncoderExtras.mm
+		src/Metal/MTLRenderEncoderExtras.mm
+		src/Metal/MTLComputeEncoderExtras.mm
+		src/Metal/MTLDeviceExtras.mm
 		src/Metal/MTLDiagnostics.mm
 		src/Metal/MTLDrawable.mm
 		src/Metal/MTLEvent.mm
@@ -126,11 +142,14 @@ add_framework(Metal
 		src/Metal/MTLVisibleFunctionTable.mm
 		src/Metal/MTLMSLReflection.mm
 		src/Metal/MTLPipeline.mm
+		src/Metal/MTLMeshRenderPipeline.mm
+		src/Metal/MTLPixelFormatInfo.mm
 		src/Metal/MTLRenderCommandEncoder.mm
 		src/Metal/MTLRenderPipeline.mm
 		src/Metal/MTLResidencySet.mm
 		src/Metal/MTLSamplerDescriptor.mm
 		src/Metal/MTLSamplerState.mm
+		src/Metal/MTLShaderCache.mm
 		src/Metal/MTLSharedEvent.mm
 		src/Metal/MTLStencilDescriptor.mm
 		src/Metal/MTLStageInputOutputDescriptor.mm
@@ -139,6 +158,7 @@ add_framework(Metal
 		src/Metal/MTLTextureDescriptor.mm
 		src/Metal/MTLVisibleFunctionTable.mm
 		src/Metal/MTLTileRenderPipeline.mm
+		src/Metal/MTLValidation.mm
 		src/Metal/MTLVertexDescriptor.mm
 		src/Metal/Metal.mm
 
@@ -284,6 +304,10 @@ add_framework(MetalPerformanceShaders
 		src/MPSKernel.m
 		src/MPSImageGaussianBlur.m
 		src/MPSImageScale.m
+		src/MPSImageArithmetic.m
+		src/MPSImageBox.m
+		src/MPSImagePyramid.m
+		src/MPSImageGuidedFilter.m
 		src/MPSImageConversion.m
 		src/MPSMatrix.m
 		src/MPSNDArray.m
@@ -303,5 +327,43 @@ target_include_directories(MetalPerformanceShaders PUBLIC
 )
 
 target_include_directories(MetalPerformanceShaders PRIVATE
+	private-include
+)
+
+#
+# MetalFX
+#
+
+set(DYLIB_COMPAT_VERSION "1.0.0")
+set(DYLIB_CURRENT_VERSION "1.0.0")
+
+set(FRAMEWORK_VERSION "A")
+
+generate_sdk_framework(MetalFX
+	VERSION ${FRAMEWORK_VERSION}
+	HEADER "include/MetalFX"
+)
+
+add_framework(MetalFX
+	FAT
+	CURRENT_VERSION
+	VERSION ${FRAMEWORK_VERSION}
+
+	SOURCES
+		src/MetalFX/MetalFX.mm
+
+	DEPENDENCIES
+		system
+		objc
+		Foundation
+		Metal
+		cxx
+)
+
+target_include_directories(MetalFX PUBLIC
+	include
+)
+
+target_include_directories(MetalFX PRIVATE
 	private-include
 )
